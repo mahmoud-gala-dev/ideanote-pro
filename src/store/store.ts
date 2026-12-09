@@ -52,10 +52,15 @@ interface StoreState extends AppData {
   searchOpen: boolean;
   shortcutsOpen: boolean;
   mergeDraft: string[] | null;
+  multiTabOthers: number;
+  multiTabDismissed: boolean;
 
   markSaved: () => void;
   showToast: (text: string, tone?: ToastTone) => void;
   dismissToast: () => void;
+  setMultiTabOthers: (count: number) => void;
+  dismissMultiTabNotice: () => void;
+  applyRemoteData: (data: AppData) => void;
 
   setRoute: (route: Route) => void;
   setQuery: (query: string) => void;
@@ -235,6 +240,8 @@ export const useApp = create<StoreState>()((set, get) => {
     query: '',
     panelOpen: true,
     panelTab: 'merge',
+    multiTabOthers: 0,
+    multiTabDismissed: false,
     editingId: null,
     toast: null,
     past: [],
@@ -249,6 +256,19 @@ export const useApp = create<StoreState>()((set, get) => {
     markSaved: () => set({ dirty: false, lastSavedAt: nowIso() }),
     showToast: (text, tone = 'ok') => set({ toast: { id: newId('toast'), text, tone } }),
     dismissToast: () => set({ toast: null }),
+    setMultiTabOthers: (count) => set({ multiTabOthers: count }),
+    dismissMultiTabNotice: () => set({ multiTabDismissed: true }),
+    applyRemoteData: (data) =>
+      set({
+        projects: data.projects,
+        sentences: data.sentences,
+        snippets: data.snippets,
+        categories: data.categories,
+        groups: data.groups,
+        types: data.types,
+        revisions: data.revisions,
+        dirty: true,
+      }),
 
     setRoute: (route) => {
       if (route.name === 'project' && route.projectId) {

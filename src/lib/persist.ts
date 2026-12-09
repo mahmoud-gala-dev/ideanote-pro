@@ -1,8 +1,18 @@
 import type { AppData } from '../types';
-import { createRepository, STORAGE_KEY } from './storage';
+import { createRepository, STORAGE_KEY, sanitizeData } from './storage';
 import { toAppData, useApp } from '../store/store';
+import { mergeRemoteData, type DataSliceLike } from './merge';
 
 const SAVE_DELAY = 250;
+
+const sliceOf = (source: DataSliceLike): DataSliceLike => ({
+  projects: source.projects,
+  sentences: source.sentences,
+  snippets: source.snippets,
+  categories: source.categories,
+  groups: source.groups,
+  types: source.types,
+});
 
 let activeHandle: PersistenceHandle | null = null;
 
@@ -23,6 +33,8 @@ export function attachPersistence(storage?: Storage): PersistenceHandle {
   const repository = createRepository(target, STORAGE_KEY);
   let timer: number | null = null;
   let lastVersion = useApp.getState().dataVersion;
+  // What is on disk right now. Anything that differs from it in memory is unsaved work.
+  let lastSaved: DataSliceLike | null = sliceOf(useApp.getState());
 
   const save = () => {
     timer = null;
@@ -30,6 +42,7 @@ export function attachPersistence(storage?: Storage): PersistenceHandle {
     const data: AppData = toAppData(state);
     try {
       repository.save(data);
+      lastSaved = sliceOf(data);
       useApp.getState().markSaved();
     } catch (error) {
       useApp.getState().showToast('تعذّر الحفظ في المتصفح — المساحة ممتلئة؟', 'error');
@@ -52,9 +65,25 @@ export function attachPersistence(storage?: Storage): PersistenceHandle {
     save();
   };
 
+  // Another tab saved: fold its changes in without touching what this tab has not saved yet.
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== STORAGE_KEY || !event.newValue) return;
+    let incoming: AppData;
+    try {
+      incoming = sanitizeData(JSON.parse(event.newValue));
+    } catch {
+      return;
+    }
+    const state = useApp.getState();
+    const merged = mergeRemoteData(toAppData(state), lastSaved, incoming, { editingId: state.editingId });
+    state.applyRemoteData(merged);
+    lastSaved = sliceOf(incoming);
+  };
+
   const onUnload = () => flush();
   if (typeof window !== 'undefined') {
     window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('storage', onStorage);
     // pagehide fires on mobile Safari and on tab discard, where beforeunload does not
     window.addEventListener('pagehide', onUnload);
     document.addEventListener('visibilitychange', () => {
@@ -67,7 +96,10 @@ export function attachPersistence(storage?: Storage): PersistenceHandle {
     stop: () => {
       unsubscribe();
       activeHandle = null;
-      if (typeof window !== 'undefined') window.removeEventListener('beforeunload', onUnload);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('beforeunload', onUnload);
+        window.removeEventListener('storage', onStorage);
+      }
     },
   };
   activeHandle = handle;

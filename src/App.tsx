@@ -22,6 +22,8 @@ import { SnippetModal } from './components/SnippetModal';
 import { CategoryModal } from './components/CategoryModal';
 import { ToastStack } from './components/Toast';
 import { flushPersistence } from './lib/persist';
+import { startTabPresence } from './lib/tabs';
+import { X } from 'lucide-react';
 import { buildPlainText, downloadTextFile, safeFilename } from './lib/exporters';
 
 export default function App() {
@@ -30,7 +32,13 @@ export default function App() {
   const fontFamily = useApp((s) => s.settings.fontFamily);
   const baseFontSize = useApp((s) => s.settings.baseFontSize);
   const project = useActiveProject();
+  const multiTabOthers = useApp((s) => s.multiTabOthers);
+  const multiTabDismissed = useApp((s) => s.multiTabDismissed);
+  const setMultiTabOthers = useApp((s) => s.setMultiTabOthers);
+  const dismissMultiTabNotice = useApp((s) => s.dismissMultiTabNotice);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  useEffect(() => startTabPresence(setMultiTabOthers), [setMultiTabOthers]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -54,6 +62,23 @@ export default function App() {
           <Sidebar open={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
           <div className="main-col">
             <TopBar onToggleSidebar={() => setSidebarOpen((v) => !v)} />
+            {multiTabOthers > 0 && !multiTabDismissed ? (
+              <div className="multi-tab-notice" role="status">
+                <span>
+                  التطبيق مفتوح في تبويب آخر ({multiTabOthers}). تعديلات التبويب الآخر بتظهر هنا تلقائيًا، وآخر
+                  حفظ هو اللي يكسب. أي جملة بتكتبها هنا مش هتتكتب من غير ما تعتمدها.
+                </span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={dismissMultiTabNotice}
+                  aria-label="إخفاء التنبيه"
+                  title="إخفاء التنبيه"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            ) : null}
             <div className="content" onClick={() => sidebarOpen && setSidebarOpen(false)}>
               {route.name === 'home' ? <HomePage /> : null}
               {route.name === 'projects' ? <ProjectsPage /> : null}
