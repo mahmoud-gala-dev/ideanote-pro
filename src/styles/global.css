@@ -1627,3 +1627,30 @@ select:focus {
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 700px) {
+  .topbar {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .search-field {
+    flex: 1 1 70px;
+    min-width: 0;
+  }
+  .search-field input {
+    min-width: 0;
+  }
+  .top-actions {
+    flex: 0 0 auto;
+    gap: 4px;
+  }
+  .top-actions .btn {
+    font-size: 0;
+    gap: 0;
+    padding: 7px 9px;
+  }
+  .top-actions .btn svg {
+    width: 15px;
+    height: 15px;
+  }
+}
