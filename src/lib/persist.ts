@@ -2,7 +2,7 @@ import type { AppData } from '../types';
 import { createRepository, STORAGE_KEY } from './storage';
 import { toAppData, useApp } from '../store/store';
 
-const SAVE_DELAY = 350;
+const SAVE_DELAY = 250;
 
 let activeHandle: PersistenceHandle | null = null;
 
@@ -55,6 +55,8 @@ export function attachPersistence(storage?: Storage): PersistenceHandle {
   const onUnload = () => flush();
   if (typeof window !== 'undefined') {
     window.addEventListener('beforeunload', onUnload);
+    // pagehide fires on mobile Safari and on tab discard, where beforeunload does not
+    window.addEventListener('pagehide', onUnload);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flush();
     });
