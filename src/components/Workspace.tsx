@@ -1,0 +1,786 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import { useDndMonitor, useDraggable, useDroppable } from '@dnd-kit/core';
+import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ChevronLeft,
+  ChevronsDownUp,
+  Clipboard,
+  Copy,
+  FilePlus2,
+  Layers,
+  LayoutGrid,
+  List,
+  Maximize,
+  MousePointerClick,
+  Pencil,
+  Plus,
+  Scissors,
+  Star,
+  StickyNote,
+  Trash2,
+  Ungroup,
+} from 'lucide-react';
+import type { Project, Sentence, SentenceGroup, SentenceType } from '../types';
+import { blocksOf, useApp } from '../store/store';
+import { useProjectSentences } from '../store/selectors';
+import { SENTENCE_COLORS, colorTokens } from '../lib/palette';
+import { splitText, toPlainText } from '../lib/text';
+import { SentenceTile } from './SentenceTile';
+import { EditorToolbar } from './EditorToolbar';
+import { action, heading, separator, useContextMenu } from './ContextMenu';
+import type { MenuEntry } from './ContextMenu';
+import { Modal } from './Modal';
+import { buildPlainText, downloadTextFile, safeFilename } from '../lib/exporters';
+
+interface TileInjectedProps {
+  dragHandleProps?: Record<string, unknown>;
+  setNodeRef?: (node: HTMLElement | null) => void;
+  style?: CSSProperties;
+  dragging?: boolean;
+}
+
+export function Workspace({ project }: { project: Project }) {
+  const sentences = useProjectSentences(project.id);
+  const selection = useApp((s) => s.selection);
+  const types = useApp((s) => s.types);
+  const theme = useApp((s) => s.settings.theme);
+  const groups = useApp((s) => s.groups);
+  const editingId = useApp((s) => s.editingId);
+  const setSelection = useApp((s) => s.setSelection);
+  const toggleSelection = useApp((s) => s.toggleSelection);
+  const setEditing = useApp((s) => s.setEditing);
+  const addSentence = useApp((s) => s.addSentence);
+  const updateSentence = useApp((s) => s.updateSentence);
+  const deleteSentences = useApp((s) => s.deleteSentences);
+  const duplicateSentences = useApp((s) => s.duplicateSentences);
+  const toggleFlag = useApp((s) => s.toggleSentencesFlag);
+  const setType = useApp((s) => s.setSentencesType);
+  const setColor = useApp((s) => s.setSentencesColorOverride);
+  const splitSentence = useApp((s) => s.splitSentence);
+  const createGroup = useApp((s) => s.createGroup);
+  const updateGroup = useApp((s) => s.updateGroup);
+  const dissolveGroup = useApp((s) => s.dissolveGroup);
+  const moveGroup = useApp((s) => s.moveGroup);
+  const removeFromGroup = useApp((s) => s.removeFromGroup);
+  const moveSentences = useApp((s) => s.moveSentences);
+  const setFreePositions = useApp((s) => s.setFreePositions);
+  const setProjectLayout = useApp((s) => s.setProjectLayout);
+  const selectAll = useApp((s) => s.selectAll);
+  const clearSelection = useApp((s) => s.clearSelection);
+  const insertSnippet = useApp((s) => s.insertSnippet);
+  const addToGroup = useApp((s) => s.addToGroup);
+  const saveTabState = useApp((s) => s.saveTabState);
+  const showToast = useApp((s) => s.showToast);
+
+  const { openMenu } = useContextMenu();
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const scrollTimer = useRef<number | null>(null);
+  const [splitTarget, setSplitTarget] = useState<Sentence | null>(null);
+  const [noteTarget, setNoteTarget] = useState<Sentence | null>(null);
+
+  const projectGroups = useMemo(() => groups.filter((g) => g.projectId === project.id), [groups, project.id]);
+  const groupById = useMemo(() => new Map(projectGroups.map((g) => [g.id, g])), [projectGroups]);
+  const sentenceById = useMemo(() => new Map(sentences.map((s) => [s.id, s])), [sentences]);
+  const selectedSentences = useMemo(() => sentences.filter((s) => selection.includes(s.id)), [sentences, selection]);
+  const orderedIds = useMemo(() => sentences.map((s) => s.id), [sentences]);
+
+  useEffect(() => {
+    const tab = useApp.getState().ui.tabs[project.id];
+    const node = surfaceRef.current;
+    if (node && tab) node.scrollTop = tab.scrollTop;
+  }, [project.id]);
+
+  useEffect(() => {
+    if (project.layout !== 'free') return;
+    const missing = sentences.filter((s) => s.freeX === null || s.freeY === null);
+    if (missing.length === 0) return;
+    const width = surfaceRef.current?.clientWidth ?? 900;
+    const columns = Math.max(1, Math.floor(width / 330));
+    const positions: Record<string, { x: number; y: number }> = {};
+    missing.forEach((sentence) => {
+      const index = sentences.findIndex((s) => s.id === sentence.id);
+      positions[sentence.id] = {
+        x: (index % columns) * 330 + 8,
+        y: Math.floor(index / columns) * 92 + 8,
+      };
+    });
+    setFreePositions(project.id, positions);
+  }, [project.layout, project.id, sentences, setFreePositions]);
+
+  const handleScroll = () => {
+    if (scrollTimer.current) window.clearTimeout(scrollTimer.current);
+    const node = surfaceRef.current;
+    if (!node) return;
+    const top = node.scrollTop;
+    scrollTimer.current = window.setTimeout(() => saveTabState(project.id, { scrollTop: top }), 700);
+  };
+
+  const newSentence = useCallback(
+    (afterId?: string | null) => {
+      const id = addSentence(project.id, { afterId: afterId ?? (selection.length === 1 ? selection[0] : null) });
+      if (id) {
+        setEditing(id);
+        setSelection([id]);
+      }
+    },
+    [addSentence, project.id, selection, setEditing, setSelection],
+  );
+
+  const startEdit = (id: string) => {
+    setEditing(id);
+    setSelection([id]);
+  };
+
+  const commitEdit = (sentence: Sentence, text: string, createNext: boolean) => {
+    const clean = toPlainText(text);
+    if (clean !== sentence.content) updateSentence(sentence.id, { content: clean });
+    setEditing(null);
+    if (createNext) {
+      const id = addSentence(project.id, { afterId: sentence.id });
+      if (id) {
+        setEditing(id);
+        setSelection([id]);
+      }
+    }
+  };
+
+  const copyText = async (text: string, message: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(message, 'ok');
+    } catch {
+      showToast('المتصفح منع النسخ — جرّب من HTTPS أو استخدم Ctrl+C', 'error');
+    }
+  };
+
+  const copyAll = () => {
+    const text = sentences.map((s) => s.content).filter(Boolean).join('\n');
+    void copyText(text, `تم نسخ ${sentences.length} جملة`);
+  };
+
+  const idsFor = (target: Sentence): string[] => (selection.includes(target.id) ? selection : [target.id]);
+
+  const sentenceMenu = (event: ReactMouseEvent, sentence: Sentence): void => {
+    const ids = idsFor(sentence);
+    if (!selection.includes(sentence.id)) setSelection([sentence.id]);
+    const group = sentence.groupId ? groupById.get(sentence.groupId) : null;
+    const entries: MenuEntry[] = [
+      heading('s1', ids.length > 1 ? `محدد ${ids.length} جملة` : 'الجملة'),
+      action('edit', 'تعديل الجملة', () => startEdit(sentence.id), { icon: <Pencil size={14} /> }),
+      action('duplicate', 'تكرار', () => duplicateSentences(ids), { icon: <Copy size={14} />, shortcut: 'Ctrl+D' }),
+      action('copy', 'نسخ النص', () => void copyText(sentence.content, 'تم نسخ نص الجملة'), {
+        icon: <Clipboard size={14} />,
+      }),
+      action('favorite', sentence.favorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة', () => toggleFlag(ids, 'favorite'), {
+        icon: <Star size={14} />,
+      }),
+      action('note', 'ملاحظة على الجملة', () => setNoteTarget(sentence), { icon: <StickyNote size={14} /> }),
+      separator,
+      action('split', 'فصل الجملة إلى أجزاء', () => setSplitTarget(sentence), { icon: <Scissors size={14} /> }),
+      action(
+        'group',
+        'تجميع المحدد في مجموعة',
+        () => {
+          const id = createGroup(project.id, ids);
+          if (id) showToast('تم إنشاء مجموعة — تقدر تسميها من رأس المجموعة', 'ok');
+        },
+        { icon: <Layers size={14} /> },
+      ),
+      group
+        ? action('ungroup', `إخراج من مجموعة «${group.name}»`, () => removeFromGroup(ids), {
+            icon: <Ungroup size={14} />,
+          })
+        : action('ungroup', 'مش جوه مجموعة', () => undefined, { disabled: true, icon: <Ungroup size={14} /> }),
+      heading('types', 'النوع (اللون الذكي)'),
+      ...types.map((type: SentenceType) =>
+        action(`type-${type.id}`, type.name, () => setType(ids, type.id), {
+          icon: (
+            <span
+              style={{
+                width: 10,
+                height: 10,
+                borderRadius: 3,
+                background: colorTokens(type.color).solid,
+                display: 'inline-block',
+              }}
+            />
+          ),
+        }),
+      ),
+      action('type-none', 'بدون نوع', () => setType(ids, null)),
+      heading('colors', 'لون مخصص للجملة'),
+      ...SENTENCE_COLORS.slice(0, 6).map((color) =>
+        action(`color-${color.key}`, color.labelAr, () => setColor(ids, color.key), {
+          icon: (
+            <span
+              style={{
+                width: 10,
+                height: 10,
+                borderRadius: 3,
+                background: color.solid,
+                display: 'inline-block',
+              }}
+            />
+          ),
+        }),
+      ),
+      separator,
+      action('delete', 'حذف', () => deleteSentences(ids), { icon: <Trash2 size={14} />, danger: true }),
+    ];
+    openMenu(event, entries);
+  };
+
+  const emptyMenu = (event: ReactMouseEvent): void => {
+    openMenu(event, [
+      action('new', 'جملة جديدة', () => newSentence(null), { icon: <FilePlus2 size={14} /> }),
+      action(
+        'paste',
+        'لصق من الحافظة',
+        () => {
+          void (async () => {
+            try {
+              const text = await navigator.clipboard.readText();
+              if (!text.trim()) {
+                showToast('الحافظة فاضية', 'info');
+                return;
+              }
+              const id = addSentence(project.id, { content: text.trim() });
+              if (id) setSelection([id]);
+            } catch {
+              showToast('المتصفح منع قراءة الحافظة', 'error');
+            }
+          })();
+        },
+        { icon: <Clipboard size={14} /> },
+      ),
+      action('select-all', 'تحديد كل الجمل', selectAll),
+      separator,
+      action('copy-all', 'نسخ كل الجمل', copyAll, { icon: <Copy size={14} /> }),
+      action('export', 'تصدير نص المشروع', () =>
+        downloadTextFile(`${safeFilename(project.name)}.txt`, buildPlainText(project, sentences)),
+      ),
+      separator,
+      heading('layout', 'وضع العرض'),
+      action('layout-flow', 'Flow — تجاور والتفاف', () => setProjectLayout(project.id, 'flow'), {
+        icon: <LayoutGrid size={14} />,
+      }),
+      action('layout-vertical', 'Vertical — تحت بعض', () => setProjectLayout(project.id, 'vertical'), {
+        icon: <List size={14} />,
+      }),
+      action('layout-free', 'Free — وضع حر', () => setProjectLayout(project.id, 'free'), {
+        icon: <Maximize size={14} />,
+      }),
+    ]);
+  };
+
+  const groupMenu = (event: ReactMouseEvent, group: SentenceGroup): void => {
+    openMenu(event, [
+      heading('g', group.name),
+      action('collapse', group.collapsed ? 'فرد المجموعة' : 'طي المجموعة', () =>
+        updateGroup(group.id, { collapsed: !group.collapsed }),
+      { icon: <ChevronsDownUp size={14} /> }),
+      action('up', 'تحريك لأعلى', () => moveGroup(group.id, -1), { icon: <ArrowUp size={14} /> }),
+      action('down', 'تحريك لأسفل', () => moveGroup(group.id, 1), { icon: <ArrowDown size={14} /> }),
+      separator,
+      ...SENTENCE_COLORS.slice(0, 6).map((color) =>
+        action(
+          `gcolor-${color.key}`,
+          `لون المجموعة: ${color.labelAr}`,
+          () => updateGroup(group.id, { color: color.key }),
+          {
+            icon: (
+              <span
+                style={{
+                  width: 10,
+                  height: 10,
+                  borderRadius: 3,
+                  background: color.solid,
+                  display: 'inline-block',
+                }}
+              />
+            ),
+          },
+        ),
+      ),
+      separator,
+      action('dissolve', 'حل المجموعة (الجمل تفضل موجودة)', () => dissolveGroup(group.id), {
+        icon: <Ungroup size={14} />,
+        danger: true,
+      }),
+    ]);
+  };
+
+  useDndMonitor({
+    onDragEnd(event) {
+      const activeData = event.active.data.current as
+        | { type?: string; sentenceId?: string; snippetId?: string }
+        | undefined;
+      const overData = event.over?.data.current as
+        | { type?: string; sentenceId?: string; groupId?: string }
+        | undefined;
+      if (!activeData) return;
+
+      if (activeData.type === 'snippet' && activeData.snippetId) {
+        if (!event.over) return;
+        const afterId = overData?.type === 'sentence' ? String(event.over.id) : null;
+        const newId = insertSnippet(project.id, activeData.snippetId, afterId);
+        if (newId && overData?.type === 'group' && overData.groupId) addToGroup(overData.groupId, [newId]);
+        return;
+      }
+
+      if (activeData.type !== 'sentence' || !activeData.sentenceId) return;
+      const moved = sentenceById.get(activeData.sentenceId);
+      if (!moved) return;
+
+      if (project.layout === 'free') {
+        setFreePositions(project.id, {
+          [moved.id]: {
+            x: Math.max(0, (moved.freeX ?? 0) + event.delta.x),
+            y: Math.max(0, (moved.freeY ?? 0) + event.delta.y),
+          },
+        });
+        return;
+      }
+
+      if (!event.over || event.active.id === event.over.id) return;
+      if (overData?.type === 'group' && overData.groupId && overData.groupId !== moved.groupId) {
+        addToGroup(overData.groupId, [moved.id]);
+        return;
+      }
+      if (overData?.type !== 'sentence') return;
+      const from = orderedIds.indexOf(moved.id);
+      const to = orderedIds.indexOf(String(event.over.id));
+      if (from < 0 || to < 0) return;
+      const next = arrayMove(orderedIds, from, to);
+      const previous = sentenceById.get(next[to - 1]);
+      const following = sentenceById.get(next[to + 1]);
+      const neighborGroup = previous?.groupId ?? following?.groupId ?? null;
+      const assignment: Record<string, string | null> = {};
+      if (neighborGroup !== moved.groupId) assignment[moved.id] = neighborGroup;
+      moveSentences(project.id, next, assignment);
+    },
+  });
+
+  const blocks = useMemo(() => blocksOf(sentences), [sentences]);
+
+  const renderTile = (sentence: Sentence, injected: TileInjectedProps): ReactNode => {
+    const group = sentence.groupId ? groupById.get(sentence.groupId) : null;
+    return (
+      <SentenceTile
+        sentence={sentence}
+        types={types}
+        theme={theme}
+        selected={selection.includes(sentence.id)}
+        editing={editingId === sentence.id}
+        groupName={group?.name ?? null}
+        groupColor={group ? colorTokens(group.color).solid : null}
+        onSelect={(event) => {
+          if (event.shiftKey || event.metaKey || event.ctrlKey) toggleSelection(sentence.id, true);
+          else setSelection([sentence.id]);
+        }}
+        onStartEdit={() => startEdit(sentence.id)}
+        onCommit={(text, opts) => commitEdit(sentence, text, opts.createNext)}
+        onCancel={() => setEditing(null)}
+        onContextMenu={(event) => sentenceMenu(event, sentence)}
+        onOpenNote={() => setNoteTarget(sentence)}
+        dragHandleProps={injected.dragHandleProps}
+        setNodeRef={injected.setNodeRef}
+        style={injected.style}
+        dragging={injected.dragging}
+      />
+    );
+  };
+
+  return (
+    <div className="workspace">
+      <div className="editor-card">
+        <EditorToolbar
+          selected={selectedSentences}
+          layout={project.layout}
+          onLayout={(layout) => setProjectLayout(project.id, layout)}
+          onSplit={() => {
+            if (selectedSentences[0]) setSplitTarget(selectedSentences[0]);
+          }}
+          onGroup={() => {
+            if (selectedSentences.length === 0) return;
+            const id = createGroup(project.id, selectedSentences.map((s) => s.id));
+            if (id) showToast('تم إنشاء المجموعة — الجمل لسه منفصلة وقابلة للتعديل', 'ok');
+          }}
+          onNewSentence={() => newSentence(null)}
+        />
+        <div
+          className="editor-surface"
+          ref={surfaceRef}
+          onScroll={handleScroll}
+          onContextMenu={(event) => {
+            if ((event.target as HTMLElement).closest('.tile, .group-box')) return;
+            event.preventDefault();
+            emptyMenu(event);
+          }}
+          onClick={(event) => {
+            if ((event.target as HTMLElement).closest('.tile, .group-box')) return;
+            clearSelection();
+          }}
+        >
+          {sentences.length === 0 ? (
+            <EmptyEditor onCreate={() => newSentence(null)} />
+          ) : project.layout === 'free' ? (
+            <FreeCanvas sentences={sentences} renderTile={renderTile} />
+          ) : (
+            <SortableContext items={orderedIds} strategy={rectSortingStrategy}>
+              <div className={project.layout === 'flow' ? 'flow-layout' : 'vertical-layout'}>
+                {blocks.map((block) => {
+                  if (!block.groupId) {
+                    const sentence = sentenceById.get(block.ids[0]);
+                    if (!sentence) return null;
+                    return (
+                      <SortableSentence key={sentence.id} id={sentence.id}>
+                        {(props) => renderTile(sentence, props)}
+                      </SortableSentence>
+                    );
+                  }
+                  const group = groupById.get(block.groupId);
+                  if (!group) return null;
+                  const members = block.ids.map((id) => sentenceById.get(id)).filter(Boolean) as Sentence[];
+                  return (
+                    <GroupBox
+                      key={group.id}
+                      group={group}
+                      count={members.length}
+                      layout={project.layout}
+                      onRename={(name) => updateGroup(group.id, { name })}
+                      onToggle={() => updateGroup(group.id, { collapsed: !group.collapsed })}
+                      onMenu={(event) => groupMenu(event, group)}
+                      onDissolve={() => dissolveGroup(group.id)}
+                    >
+                      {group.collapsed
+                        ? null
+                        : members.map((sentence) => (
+                            <SortableSentence key={sentence.id} id={sentence.id}>
+                              {(props) => renderTile(sentence, props)}
+                            </SortableSentence>
+                          ))}
+                    </GroupBox>
+                  );
+                })}
+              </div>
+            </SortableContext>
+          )}
+        </div>
+      </div>
+
+      <SplitModal
+        sentence={splitTarget}
+        onClose={() => setSplitTarget(null)}
+        onConfirm={(parts) => {
+          if (splitTarget) {
+            splitSentence(splitTarget.id, parts);
+            showToast(`تم فصل الجملة إلى ${parts.length} أجزاء`, 'ok');
+          }
+          setSplitTarget(null);
+        }}
+      />
+      <NoteModal
+        sentence={noteTarget}
+        onClose={() => setNoteTarget(null)}
+        onSave={(note) => {
+          if (noteTarget) {
+            updateSentence(noteTarget.id, { note });
+            showToast(note ? 'تم حفظ الملاحظة' : 'تم حذف الملاحظة', 'ok');
+          }
+          setNoteTarget(null);
+        }}
+      />
+    </div>
+  );
+}
+
+function SortableSentence({
+  id,
+  children,
+}: {
+  id: string;
+  children: (props: TileInjectedProps) => ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+    data: { type: 'sentence', sentenceId: id },
+  });
+  const style: CSSProperties = {
+    transform: CSS.Translate.toString(transform),
+    transition,
+    zIndex: isDragging ? 30 : undefined,
+    position: 'relative',
+    display: 'inline-flex',
+  };
+  return <>{children({ dragHandleProps: { ...attributes, ...listeners }, setNodeRef, style, dragging: isDragging })}</>;
+}
+
+function FreeSentence({
+  id,
+  x,
+  y,
+  children,
+}: {
+  id: string;
+  x: number;
+  y: number;
+  children: (props: TileInjectedProps) => ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id,
+    data: { type: 'sentence', sentenceId: id },
+  });
+  const style: CSSProperties = {
+    position: 'absolute',
+    left: x + (transform?.x ?? 0),
+    top: y + (transform?.y ?? 0),
+    maxWidth: 300,
+    zIndex: isDragging ? 30 : undefined,
+  };
+  return <>{children({ dragHandleProps: { ...attributes, ...listeners }, setNodeRef, style, dragging: isDragging })}</>;
+}
+
+function FreeCanvas({
+  sentences,
+  renderTile,
+}: {
+  sentences: Sentence[];
+  renderTile: (sentence: Sentence, props: TileInjectedProps) => ReactNode;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: 'editor-surface', data: { type: 'editor' } });
+  return (
+    <div className={`free-layout${isOver ? ' dnd-over' : ''}`} ref={setNodeRef} dir="ltr">
+      {sentences.map((sentence) => (
+        <FreeSentence key={sentence.id} id={sentence.id} x={sentence.freeX ?? 0} y={sentence.freeY ?? 0}>
+          {(props) => renderTile(sentence, props)}
+        </FreeSentence>
+      ))}
+    </div>
+  );
+}
+
+function GroupBox({
+  group,
+  count,
+  layout,
+  children,
+  onRename,
+  onToggle,
+  onMenu,
+  onDissolve,
+}: {
+  group: SentenceGroup;
+  count: number;
+  layout: string;
+  children: ReactNode;
+  onRename: (name: string) => void;
+  onToggle: () => void;
+  onMenu: (event: ReactMouseEvent) => void;
+  onDissolve: () => void;
+}) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: `group-${group.id}`,
+    data: { type: 'group', groupId: group.id },
+  });
+  const tokens = colorTokens(group.color);
+  const [name, setName] = useState(group.name);
+  useEffect(() => setName(group.name), [group.name]);
+  return (
+    <div
+      className={`group-box${isOver ? ' dnd-over' : ''}`}
+      ref={setNodeRef}
+      style={{ '--group-color': tokens.solid } as CSSProperties}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onMenu(event);
+      }}
+    >
+      <div className="group-head">
+        <button
+          type="button"
+          className="icon-btn"
+          style={{ width: 20, height: 20 }}
+          onClick={onToggle}
+          title={group.collapsed ? 'فرد' : 'طي'}
+        >
+          {group.collapsed ? <ChevronLeft size={13} /> : <ChevronDown size={13} />}
+        </button>
+        <input
+          className="group-title"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          onBlur={() => {
+            if (name.trim() && name !== group.name) onRename(name.trim());
+            else setName(group.name);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') (event.target as HTMLInputElement).blur();
+          }}
+          aria-label="اسم المجموعة"
+        />
+        <span className="tag">{count}</span>
+        <button
+          type="button"
+          className="icon-btn"
+          style={{ width: 20, height: 20 }}
+          onClick={onDissolve}
+          title="حل المجموعة"
+        >
+          <Ungroup size={12} />
+        </button>
+      </div>
+      {group.collapsed ? null : (
+        <div className={`group-body${layout === 'vertical' ? ' vertical' : ''}`}>{children}</div>
+      )}
+    </div>
+  );
+}
+
+function EmptyEditor({ onCreate }: { onCreate: () => void }) {
+  return (
+    <div className="empty-state">
+      <div className="empty-illustration">
+        <MousePointerClick size={30} />
+      </div>
+      <h3>ابدأ أول جملة في المشروع</h3>
+      <p style={{ maxWidth: 430, margin: 0 }}>
+        كل جملة مستطيل ملوّن مستقل: اكتب، اسحب لإعادة الترتيب، ودبل كليك لتعديل أي جملة. أو اسحب مقتطف من اليمين هنا.
+      </p>
+      <button type="button" className="btn accent" onClick={onCreate}>
+        <Plus size={14} /> جملة جديدة
+      </button>
+      <span className="hint">
+        كليك يمين على المساحة الفاضية بيفتح قائمة كاملة — <span className="kbd">Ctrl</span> +{' '}
+        <span className="kbd">N</span> كمان
+      </span>
+    </div>
+  );
+}
+
+function SplitModal({
+  sentence,
+  onClose,
+  onConfirm,
+}: {
+  sentence: Sentence | null;
+  onClose: () => void;
+  onConfirm: (parts: string[]) => void;
+}) {
+  const [mode, setMode] = useState<'punctuation' | 'comma' | 'line' | 'words' | 'custom'>('punctuation');
+  const [custom, setCustom] = useState(' - ');
+  const [wordsPerPart, setWordsPerPart] = useState(8);
+  const text = sentence?.content ?? '';
+  const parts = splitText(text, { mode, custom, wordsPerPart });
+
+  return (
+    <Modal
+      open={sentence !== null}
+      title="فصل الجملة إلى أجزاء"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn ghost" onClick={onClose}>
+            إلغاء
+          </button>
+          <button type="button" className="btn accent" disabled={parts.length < 2} onClick={() => onConfirm(parts)}>
+            فصل إلى {parts.length} أجزاء
+          </button>
+        </>
+      }
+    >
+      <div className="preview-box">{text || 'لا يوجد نص'}</div>
+      <div className="field-row">
+        <span className="field-label">طريقة الفصل</span>
+        <select value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}>
+          <option value="punctuation">علامات الترقيم (. ؟ !)</option>
+          <option value="comma">الفاصلة (،)</option>
+          <option value="line">سطر جديد</option>
+          <option value="words">كل عدد كلمات</option>
+          <option value="custom">فاصل مخصص</option>
+        </select>
+        {mode === 'words' ? (
+          <input
+            type="number"
+            min={1}
+            max={50}
+            value={wordsPerPart}
+            onChange={(event) => setWordsPerPart(Number(event.target.value))}
+            style={{ width: 70 }}
+          />
+        ) : null}
+        {mode === 'custom' ? (
+          <input
+            value={custom}
+            onChange={(event) => setCustom(event.target.value)}
+            placeholder="الفاصل"
+            style={{ width: 120 }}
+          />
+        ) : null}
+      </div>
+      <div>
+        <div className="field-label" style={{ marginBottom: 6 }}>
+          المعاينة ({parts.length} جزء)
+        </div>
+        <div className="merge-list">
+          {parts.map((part, index) => (
+            <div className="merge-row" key={`${part}-${index}`}>
+              <span className="muted">{index + 1}</span>
+              <span>{part}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function NoteModal({
+  sentence,
+  onClose,
+  onSave,
+}: {
+  sentence: Sentence | null;
+  onClose: () => void;
+  onSave: (note: string) => void;
+}) {
+  const [note, setNote] = useState('');
+  useEffect(() => setNote(sentence?.note ?? ''), [sentence]);
+  return (
+    <Modal
+      open={sentence !== null}
+      title="ملاحظة على الجملة"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn ghost" onClick={onClose}>
+            إلغاء
+          </button>
+          <button type="button" className="btn accent" onClick={() => onSave(note.trim())}>
+            حفظ الملاحظة
+          </button>
+        </>
+      }
+    >
+      <div className="preview-box" style={{ minHeight: 0 }}>
+        {sentence?.content}
+      </div>
+      <div className="form-field">
+        <label htmlFor="note-input">الوصف أو الملاحظة</label>
+        <textarea
+          id="note-input"
+          rows={4}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder="مثال: دي الفكرة اللي هبني عليها الشابتر التاني"
+        />
+      </div>
+    </Modal>
+  );
+}

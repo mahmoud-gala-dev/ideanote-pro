@@ -1,0 +1,189 @@
+import { useEffect, useState } from 'react';
+import { DndContext, PointerSensor, KeyboardSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
+import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
+import { useApp } from './store/store';
+import { useActiveProject } from './store/selectors';
+import { Sidebar } from './components/Sidebar';
+import { TopBar } from './components/TopBar';
+import { Workspace } from './components/Workspace';
+import { SnippetsPanel } from './components/SnippetsPanel';
+import { BottomPanel } from './components/BottomPanel';
+import { HomePage } from './pages/HomePage';
+import { ProjectsPage } from './pages/ProjectsPage';
+import { SnippetsPage } from './pages/SnippetsPage';
+import { FavoritesPage } from './pages/FavoritesPage';
+import { TrashPage } from './pages/TrashPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { ContextMenuProvider } from './components/ContextMenu';
+import { SearchOverlay } from './components/SearchOverlay';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import { ProjectModal } from './components/ProjectModal';
+import { SnippetModal } from './components/SnippetModal';
+import { CategoryModal } from './components/CategoryModal';
+import { ToastStack } from './components/Toast';
+import { flushPersistence } from './lib/persist';
+import { buildPlainText, downloadTextFile, safeFilename } from './lib/exporters';
+
+export default function App() {
+  const route = useApp((s) => s.route);
+  const theme = useApp((s) => s.settings.theme);
+  const fontFamily = useApp((s) => s.settings.fontFamily);
+  const baseFontSize = useApp((s) => s.settings.baseFontSize);
+  const project = useActiveProject();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    root.dataset.font = fontFamily;
+    root.style.setProperty('--base-font-size', `${baseFontSize}px`);
+    document.body.style.fontSize = `${baseFontSize}px`;
+  }, [theme, fontFamily, baseFontSize]);
+
+  useKeyboardShortcuts();
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  return (
+    <ContextMenuProvider>
+      <DndContext sensors={sensors} collisionDetection={closestCenter}>
+        <div className="shell">
+          <Sidebar open={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
+          <div className="main-col">
+            <TopBar onToggleSidebar={() => setSidebarOpen((v) => !v)} />
+            <div className="content" onClick={() => sidebarOpen && setSidebarOpen(false)}>
+              {route.name === 'home' ? <HomePage /> : null}
+              {route.name === 'projects' ? <ProjectsPage /> : null}
+              {route.name === 'snippets' ? <SnippetsPage /> : null}
+              {route.name === 'favorites' ? <FavoritesPage /> : null}
+              {route.name === 'trash' ? <TrashPage /> : null}
+              {route.name === 'settings' ? <SettingsPage /> : null}
+              {route.name === 'project' ? (
+                project ? (
+                  <Workspace project={project} />
+                ) : (
+                  <div className="empty-state">
+                    <h3>المشروع مش موجود</h3>
+                    <p className="muted">يمكن اتحذف. افتح مشروع تاني من القائمة.</p>
+                  </div>
+                )
+              ) : null}
+            </div>
+            {route.name === 'project' ? <BottomPanel /> : null}
+          </div>
+          <SnippetsPanel />
+        </div>
+      </DndContext>
+      <SearchOverlay />
+      <ShortcutsModal />
+      <ProjectModal />
+      <SnippetModal />
+      <CategoryModal />
+      <ToastStack />
+    </ContextMenuProvider>
+  );
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName.toLowerCase();
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
+}
+
+function useKeyboardShortcuts() {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const state = useApp.getState();
+      const mod = event.ctrlKey || event.metaKey;
+      const typing = isTypingTarget(event.target);
+
+      if (event.key === '?' && !typing) {
+        event.preventDefault();
+        state.setShortcutsOpen(!state.shortcutsOpen);
+        return;
+      }
+      if (event.key === 'Escape') {
+        if (state.searchOpen) state.setSearchOpen(false);
+        else if (state.editingId) state.setEditing(null);
+        else state.clearSelection();
+        return;
+      }
+      if (!mod) {
+        if ((event.key === 'Delete' || event.key === 'Backspace') && !typing && state.selection.length > 0) {
+          event.preventDefault();
+          state.deleteSentences(state.selection);
+        }
+        return;
+      }
+
+      switch (event.key.toLowerCase()) {
+        case 'z':
+          if (typing) return;
+          event.preventDefault();
+          if (event.shiftKey) state.redo();
+          else state.undo();
+          break;
+        case 'y':
+          if (typing) return;
+          event.preventDefault();
+          state.redo();
+          break;
+        case 'n':
+          if (typing) return;
+          event.preventDefault();
+          if (state.ui.activeProjectId) {
+            const id = state.addSentence(state.ui.activeProjectId);
+            if (id) {
+              state.setSelection([id]);
+              state.setEditing(id);
+            }
+          }
+          break;
+        case 'a':
+          if (typing) return;
+          event.preventDefault();
+          state.selectAll();
+          break;
+        case 'd':
+          if (typing) return;
+          event.preventDefault();
+          state.duplicateSentences(state.selection);
+          break;
+        case 'f':
+          event.preventDefault();
+          state.setSearchOpen(true);
+          break;
+        case 's':
+          event.preventDefault();
+          flushPersistence();
+          state.showToast('تم الحفظ', 'ok');
+          break;
+        case 'g':
+          if (typing) return;
+          event.preventDefault();
+          if (state.selection.length > 0 && state.ui.activeProjectId) {
+            const id = state.createGroup(state.ui.activeProjectId, state.selection);
+            if (id) state.showToast('تم إنشاء مجموعة من التحديد', 'ok');
+          }
+          break;
+        case 'e': {
+          if (typing) return;
+          event.preventDefault();
+          const project = state.projects.find((p) => p.id === state.ui.activeProjectId);
+          if (!project) return;
+          const list = state.sentences.filter((s) => !s.deletedAt && s.projectId === project.id);
+          downloadTextFile(`${safeFilename(project.name)}.txt`, buildPlainText(project, list));
+          state.showToast('تم تصدير نص المشروع', 'ok');
+          break;
+        }
+        default:
+          break;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+}
