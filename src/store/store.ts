@@ -96,6 +96,8 @@ interface StoreState extends AppData {
   purgeSentence: (id: string) => void;
   duplicateSentences: (ids: string[]) => void;
   moveSentences: (projectId: string, orderedIds: string[], groupAssignment?: Record<string, string | null>) => void;
+  /** Moves or copies sentences into another project, appended after its last sentence. */
+  transferSentences: (targetProjectId: string, ids: string[], mode?: 'move' | 'copy') => number;
   addSentences: (projectId: string, contents: string[], afterId?: string | null) => string[];
   mergeInto: (targetId: string, sourceIds: string[]) => void;
   moveBlock: (projectId: string, blockKey: string, targetKey: string) => void;
@@ -537,6 +539,42 @@ export const useApp = create<StoreState>()((set, get) => {
         }),
         projects: touchProject(data.projects, projectId),
       }), projectId);
+    },
+    transferSentences: (targetProjectId, ids, mode = 'move') => {
+      const state = get();
+      const target = state.projects.find((p) => p.id === targetProjectId && !p.deletedAt);
+      if (!target || ids.length === 0) return 0;
+      const picked = liveSentences(
+        state.sentences.filter((s) => ids.includes(s.id) && s.projectId !== targetProjectId),
+      );
+      if (picked.length === 0) return 0;
+      const start = liveSentences(state.sentences.filter((s) => s.projectId === targetProjectId)).length;
+      const copying = mode === 'copy';
+      const transferred: Sentence[] = picked.map((s, offset) => ({
+        ...s,
+        id: copying ? newId('sen') : s.id,
+        projectId: targetProjectId,
+        groupId: null,
+        freeX: null,
+        freeY: null,
+        order: start + offset,
+        updatedAt: nowIso(),
+      }));
+      const byId = new Map(transferred.map((s) => [s.id, s] as const));
+      const sourceProjects = Array.from(new Set(picked.map((s) => s.projectId)));
+      apply(
+        copying ? 'نسخ جمل لمشروع' : 'نقل جمل لمشروع',
+        `${transferred.length} → ${target.name}`,
+        (data) => ({
+          sentences: copying
+            ? [...data.sentences, ...transferred]
+            : data.sentences.map((s) => byId.get(s.id) ?? s),
+          projects: sourceProjects.reduce((acc, id) => touchProject(acc, id), touchProject(data.projects, targetProjectId)),
+        }),
+        targetProjectId,
+      );
+      get().setSelection([]);
+      return transferred.length;
     },
     addSentences: (projectId, contents, afterId) => {
       const project = get().projects.find((p) => p.id === projectId);

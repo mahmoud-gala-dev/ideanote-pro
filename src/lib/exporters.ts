@@ -1,4 +1,5 @@
 import type { AppData, Project, Sentence } from '../types';
+import { buildDocx, type DocxParagraph } from './docx';
 import { sortByOrder } from './text';
 
 export function buildPlainText(project: Project, sentences: Sentence[]): string {
@@ -128,4 +129,88 @@ ${body}
 </body></html>`);
   win.document.close();
   return true;
+}
+
+export function downloadBytes(filename: string, bytes: Uint8Array, mime: string): void {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  const blob = new Blob([buffer], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** The article as a real .docx: title, description and one Word paragraph per article paragraph. */
+export function buildArticleDocx(
+  project: Project,
+  article: { paragraphs: string[] },
+  options: { includeTitle: boolean; includeDescription: boolean },
+): Uint8Array {
+  return buildDocx({
+    title: options.includeTitle ? project.name : undefined,
+    subtitle: options.includeDescription ? project.description : undefined,
+    paragraphs: article.paragraphs.map((paragraph) => ({
+      text: paragraph,
+      align: 'both' as const,
+      spaceAfter: 220,
+    })),
+    footer: 'IdeaNote Pro',
+  });
+}
+
+/**
+ * The project as a .docx: every live sentence becomes a Word paragraph that keeps its bold,
+ * italic, underline, strike, size and colour, and its note goes underneath as a smaller line.
+ */
+export function buildProjectDocx(project: Project, sentences: Sentence[], groups: AppData['groups']): Uint8Array {
+  const groupById = new Map(groups.map((group) => [group.id, group]));
+  const paragraphs: DocxParagraph[] = [];
+  const seenGroups = new Set<string>();
+
+  for (const sentence of sortByOrder(sentences)) {
+    if (sentence.deletedAt) continue;
+    const text = sentence.content.trim();
+    if (!text) continue;
+    if (sentence.groupId && !seenGroups.has(sentence.groupId)) {
+      seenGroups.add(sentence.groupId);
+      const group = groupById.get(sentence.groupId);
+      if (group?.name) {
+        paragraphs.push({ text: group.name, bold: true, size: 12, color: '6B7280', spaceAfter: 60 });
+      }
+    }
+    paragraphs.push({
+      runs: [
+        {
+          text,
+          bold: sentence.bold,
+          italic: sentence.italic,
+          underline: sentence.underline,
+          strike: sentence.strike,
+          size: sentence.fontSize || undefined,
+          color: sentence.textColor ?? undefined,
+        },
+      ],
+      align: sentence.align === 'left' ? 'left' : sentence.align === 'center' ? 'center' : 'right',
+      spaceAfter: 140,
+    });
+    if (sentence.note.trim()) {
+      paragraphs.push({
+        runs: [{ text: `ملاحظة: ${sentence.note.trim()}`, size: 9.5, color: '6B7280' }],
+        indent: 320,
+        spaceAfter: 200,
+      });
+    }
+  }
+
+  return buildDocx({
+    title: project.name,
+    subtitle: project.description,
+    paragraphs,
+    footer: `IdeaNote Pro — ${new Date().toLocaleString('ar-EG')}`,
+  });
 }

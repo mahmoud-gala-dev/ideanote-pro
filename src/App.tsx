@@ -67,6 +67,12 @@ export default function App() {
     const underPointer = pointerWithin(args);
     const dropStrip = underPointer.find((collision) => collision.id === 'new-block');
     if (dropStrip) return [dropStrip];
+    // A sidebar project row wins over the nearest tile, so a sentence can leave the project.
+    const projectRow = underPointer.find((collision) => {
+      const data = collision.data?.droppableContainer.data.current as { type?: string } | undefined;
+      return data?.type === 'project';
+    });
+    if (projectRow) return [projectRow];
     return closestCenter(args);
   };
 

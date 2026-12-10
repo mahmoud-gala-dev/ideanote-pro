@@ -1882,3 +1882,50 @@ select:focus {
   outline: 2px dashed var(--accent);
   outline-offset: 3px;
 }
+
+/* Cross-project drop: the sidebar row that will receive a dragged sentence. */
+.project-row.drop-ready {
+  outline: 1px dashed var(--accent);
+  outline-offset: -1px;
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.project-row.drop-over {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.project-row.drop-over .project-count {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.transfer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 46vh;
+  overflow: auto;
+  margin-top: 8px;
+}
+
+.transfer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text-dim);
+  text-align: start;
+}
+
+.transfer-row.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}

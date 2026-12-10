@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { Clipboard, FileDown, Printer } from 'lucide-react';
 import { Modal } from './Modal';
 import { buildArticle, defaultArticleOptions, type ArticleOptions } from '../lib/article';
-import { downloadTextFile, printArticle, safeFilename } from '../lib/exporters';
+import { buildArticleDocx, downloadBytes, downloadTextFile, printArticle, safeFilename } from '../lib/exporters';
+import { DOCX_MIME } from '../lib/docx';
 import { useApp } from '../store/store';
 import type { Project, Sentence, SentenceGroup } from '../types';
 
@@ -59,6 +60,20 @@ export function ArticleModal({ open, project, sentences, groups, onClose }: Prop
             onClick={() => downloadTextFile(`${safeFilename(project.name)}.txt`, article.plain)}
           >
             <FileDown size={14} /> نص
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              downloadBytes(
+                `${safeFilename(project.name)}.docx`,
+                buildArticleDocx(project, article, options),
+                DOCX_MIME,
+              );
+              showToast('تم تنزيل ملف Word', 'ok');
+            }}
+          >
+            <FileDown size={14} /> Word (DOCX)
           </button>
           <button
             type="button"

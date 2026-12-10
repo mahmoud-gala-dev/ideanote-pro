@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useDroppable } from '@dnd-kit/core';
 import {
   Bookmark,
   Copy,
@@ -25,6 +26,62 @@ import { action, heading, separator, useContextMenu } from './ContextMenu';
 import { useModal } from '../store/modals';
 import { buildProjectFile, downloadTextFile, safeFilename } from '../lib/exporters';
 import { liveSentences } from '../lib/text';
+import type { Project } from '../types';
+
+/** A sidebar project row that also accepts a sentence dragged out of another project. */
+function ProjectRow({
+  project,
+  active,
+  count,
+  onOpen,
+  onMenu,
+}: {
+  project: Project;
+  active: boolean;
+  count: number;
+  onOpen: () => void;
+  onMenu: (event: React.MouseEvent) => void;
+}) {
+  const tokens = colorTokens(project.color);
+  const { setNodeRef, isOver, active: dragging } = useDroppable({
+    id: `project-drop-${project.id}`,
+    data: { type: 'project', projectId: project.id },
+  });
+  const draggingSentence = (dragging?.data.current as { type?: string } | undefined)?.type === 'sentence';
+  const dropReady = draggingSentence && !active;
+  const className = [
+    'project-row',
+    active ? 'active' : '',
+    dropReady ? 'drop-ready' : '',
+    dropReady && isOver ? 'drop-over' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      className={className}
+      onClick={onOpen}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onMenu(event);
+      }}
+      title={
+        dropReady
+          ? `أفلت الجملة في «${project.name}» — Alt للإفلات كنسخة`
+          : `${project.name} — ${count} جملة`
+      }
+    >
+      <span className="project-dot" style={{ background: tokens.solid }}>
+        {project.pinned ? <Pin size={10} /> : null}
+      </span>
+      <span className="project-name">{project.name}</span>
+      <span className="project-count">{dropReady && isOver ? 'أفلت' : count}</span>
+    </button>
+  );
+}
 
 const NAV = [
   { name: 'home', label: 'الرئيسية', en: 'Home', icon: Home },
@@ -124,32 +181,19 @@ export function Sidebar({ onNavigate, open }: { onNavigate?: () => void; open?: 
           </p>
         ) : null}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2, maxHeight: 260, overflow: 'auto' }}>
-          {projects.map((project) => {
-            const tokens = colorTokens(project.color);
-            const active = route.name === 'project' && route.projectId === project.id;
-            return (
-              <button
-                key={project.id}
-                type="button"
-                className={`project-row${active ? ' active' : ''}`}
-                onClick={() => {
-                  openProject(project.id);
-                  onNavigate?.();
-                }}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  projectMenu(event, project.id);
-                }}
-                title={`${project.name} — ${counts.get(project.id) ?? 0} جملة`}
-              >
-                <span className="project-dot" style={{ background: tokens.solid }}>
-                  {project.pinned ? <Pin size={10} /> : null}
-                </span>
-                <span className="project-name">{project.name}</span>
-                <span className="project-count">{counts.get(project.id) ?? 0}</span>
-              </button>
-            );
-          })}
+          {projects.map((project) => (
+            <ProjectRow
+              key={project.id}
+              project={project}
+              active={route.name === 'project' && route.projectId === project.id}
+              count={counts.get(project.id) ?? 0}
+              onOpen={() => {
+                openProject(project.id);
+                onNavigate?.();
+              }}
+              onMenu={(event) => projectMenu(event, project.id)}
+            />
+          ))}
         </div>
       </div>
 

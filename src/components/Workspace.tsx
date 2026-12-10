@@ -13,6 +13,7 @@ import {
   Copy,
   FilePlus2,
   FileText,
+  FolderInput,
   GripVertical,
   Layers,
   LayoutGrid,
@@ -37,6 +38,7 @@ import { isMergeDrop, splitPastedLines } from '../lib/dragDrop';
 import { SentenceTile } from './SentenceTile';
 import { EditorToolbar } from './EditorToolbar';
 import { ArticleModal } from './ArticleModal';
+import { ProjectPickerModal } from './ProjectPickerModal';
 import { action, heading, separator, swatchRow, useContextMenu } from './ContextMenu';
 import type { MenuEntry } from './ContextMenu';
 import { Modal } from './Modal';
@@ -73,6 +75,8 @@ export function Workspace({ project }: { project: Project }) {
   const moveGroup = useApp((s) => s.moveGroup);
   const removeFromGroup = useApp((s) => s.removeFromGroup);
   const moveSentences = useApp((s) => s.moveSentences);
+  const transferSentences = useApp((s) => s.transferSentences);
+  const projects = useApp((s) => s.projects);
   const setFreePositions = useApp((s) => s.setFreePositions);
   const setOwnLine = useApp((s) => s.setSentencesOwnLine);
   const mergeInto = useApp((s) => s.mergeInto);
@@ -96,6 +100,9 @@ export function Workspace({ project }: { project: Project }) {
   const [mergeTargetId, setMergeTargetId] = useState<string | null>(null);
   const [articleOpen, setArticleOpen] = useState(false);
   const pointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  // Alt while dropping on a project row copies the sentence instead of moving it.
+  const copyModifierRef = useRef(false);
+  const [transferIds, setTransferIds] = useState<string[] | null>(null);
   const [noteTarget, setNoteTarget] = useState<Sentence | null>(null);
 
   const projectGroups = useMemo(() => groups.filter((g) => g.projectId === project.id), [groups, project.id]);
@@ -130,9 +137,19 @@ export function Workspace({ project }: { project: Project }) {
   useEffect(() => {
     const onMove = (event: PointerEvent) => {
       pointerRef.current = { x: event.clientX, y: event.clientY };
+      copyModifierRef.current = event.altKey;
+    };
+    const onKey = (event: KeyboardEvent) => {
+      copyModifierRef.current = event.altKey;
     };
     window.addEventListener('pointermove', onMove);
-    return () => window.removeEventListener('pointermove', onMove);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKey);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKey);
+    };
   }, []);
 
   const handleScroll = () => {
@@ -204,6 +221,9 @@ export function Workspace({ project }: { project: Project }) {
       heading('s1', ids.length > 1 ? `محدد ${ids.length} جملة` : 'الجملة'),
       action('edit', 'تعديل الجملة', () => startEdit(sentence.id), { icon: <Pencil size={14} /> }),
       action('duplicate', 'تكرار', () => duplicateSentences(ids), { icon: <Copy size={14} />, shortcut: 'Ctrl+D' }),
+      action('transfer', 'نقل أو نسخ إلى مشروع تاني…', () => setTransferIds(ids), {
+        icon: <FolderInput size={14} />,
+      }),
       action('copy', 'نسخ النص', () => void copyText(sentence.content, 'تم نسخ نص الجملة'), {
         icon: <Clipboard size={14} />,
       }),
@@ -383,7 +403,7 @@ export function Workspace({ project }: { project: Project }) {
         | { type?: string; sentenceId?: string; snippetId?: string; groupId?: string }
         | undefined;
       const overData = event.over?.data.current as
-        | { type?: string; sentenceId?: string; groupId?: string }
+        | { type?: string; sentenceId?: string; groupId?: string; projectId?: string }
         | undefined;
       if (!activeData) return;
 
@@ -419,6 +439,21 @@ export function Workspace({ project }: { project: Project }) {
       if (activeData.type !== 'sentence' || !activeData.sentenceId) return;
       const moved = sentenceById.get(activeData.sentenceId);
       if (!moved) return;
+
+      if (overData?.type === 'project' && overData.projectId) {
+        const targetId = overData.projectId;
+        if (targetId === project.id) return;
+        const ids = selection.includes(moved.id) && selection.length > 1 ? selection : [moved.id];
+        const mode = copyModifierRef.current ? 'copy' : 'move';
+        const count = transferSentences(targetId, ids, mode);
+        if (count === 0) return;
+        const targetName = projects.find((p) => p.id === targetId)?.name ?? 'المشروع';
+        showToast(
+          `${mode === 'copy' ? 'اتنسخت' : 'اتنقلت'} ${count} جملة إلى «${targetName}» — Ctrl+Z للتراجع`,
+          'ok',
+        );
+        return;
+      }
 
       if (project.layout === 'free') {
         setFreePositions(project.id, {
@@ -599,6 +634,12 @@ export function Workspace({ project }: { project: Project }) {
         sentences={sentences}
         groups={projectGroups}
         onClose={() => setArticleOpen(false)}
+      />
+      <ProjectPickerModal
+        open={transferIds !== null}
+        ids={transferIds ?? []}
+        sourceProjectId={project.id}
+        onClose={() => setTransferIds(null)}
       />
       <SplitModal
         sentence={splitTarget}

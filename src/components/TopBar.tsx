@@ -22,11 +22,14 @@ import {
   buildBackupFile,
   buildMarkdown,
   buildPlainText,
+  buildProjectDocx,
   buildProjectFile,
+  downloadBytes,
   downloadTextFile,
   printProjectPdf,
   safeFilename,
 } from '../lib/exporters';
+import { DOCX_MIME } from '../lib/docx';
 import { parseBackupFile, parseProjectFile, readFileAsText } from '../lib/importers';
 import { Modal } from './Modal';
 import type { AppData } from '../types';
@@ -102,6 +105,20 @@ export function TopBar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
           'text/markdown;charset=utf-8',
         );
         showToast('تم تصدير Markdown', 'ok');
+      },
+    },
+    {
+      id: 'docx',
+      label: 'Word DOCX',
+      icon: <FileDown size={14} />,
+      run: () => {
+        if (!activeProject) return;
+        downloadBytes(
+          `${safeFilename(activeProject.name)}.docx`,
+          buildProjectDocx(activeProject, sentences, groups),
+          DOCX_MIME,
+        );
+        showToast('تم تصدير ملف Word', 'ok');
       },
     },
     {
