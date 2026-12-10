@@ -1354,6 +1354,9 @@ select:focus {
   position: fixed;
   z-index: 200;
   min-width: 210px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius);
