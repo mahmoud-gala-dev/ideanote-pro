@@ -8,6 +8,7 @@ import {
   AlignRight,
   Bold,
   CopyPlus,
+  FileText,
   Focus,
   Italic,
   Layers,
@@ -33,9 +34,10 @@ interface Props {
   onSplit: () => void;
   onGroup: () => void;
   onNewSentence: () => void;
+  onArticle: () => void;
 }
 
-export function EditorToolbar({ selected, layout, onLayout, onSplit, onGroup, onNewSentence }: Props) {
+export function EditorToolbar({ selected, layout, onLayout, onSplit, onGroup, onNewSentence, onArticle }: Props) {
   const undo = useApp((s) => s.undo);
   const redo = useApp((s) => s.redo);
   const canUndo = useApp((s) => s.past.length > 0);
@@ -310,6 +312,9 @@ export function EditorToolbar({ selected, layout, onLayout, onSplit, onGroup, on
         <Focus size={15} />
       </button>
       <div className="tool-sep" />
+      <button type="button" className="btn small" onClick={onArticle} title="المقال — معاينة وتصدير">
+        <FileText size={13} /> المقال
+      </button>
       <button type="button" className="btn small" onClick={onNewSentence} title="جملة جديدة (Ctrl+N)">
         <Plus size={13} /> إدراج جملة
       </button>

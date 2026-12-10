@@ -5,6 +5,7 @@ import type { Sentence, SentenceType } from '../types';
 import { colorTokens } from '../lib/palette';
 import { resolveSentenceColor, typeLabel } from '../lib/colors';
 import { detectDirection } from '../lib/text';
+import { splitPastedLines } from '../lib/dragDrop';
 
 export interface SentenceTileProps {
   sentence: Sentence;
@@ -24,6 +25,9 @@ export interface SentenceTileProps {
   onOpenNote: () => void;
   groupName?: string | null;
   groupColor?: string | null;
+  /** Text of the sentence being dragged over this one, shown as a preview before it is merged in. */
+  mergePreview?: string | null;
+  onPasteMultiline?: (lines: string[], currentText: string) => void;
 }
 
 export function SentenceTile({
@@ -44,6 +48,8 @@ export function SentenceTile({
   onOpenNote,
   groupName,
   groupColor,
+  mergePreview,
+  onPasteMultiline,
 }: SentenceTileProps) {
   const editRef = useRef<HTMLDivElement | null>(null);
   const tokens = colorTokens(resolveSentenceColor(sentence, types));
@@ -96,7 +102,7 @@ export function SentenceTile({
   return (
     <div
       ref={setNodeRef}
-      className={`tile${selected ? ' selected' : ''}${dragging ? ' dragging' : ''}${sentence.ownLine ? ' own-line' : ''}`}
+      className={`tile${selected ? ' selected' : ''}${dragging ? ' dragging' : ''}${sentence.ownLine ? ' own-line' : ''}${mergePreview ? ' merge-target' : ''}`}
       style={tileStyle}
       data-sentence-id={sentence.id}
       onMouseDown={(event) => {
@@ -142,6 +148,11 @@ export function SentenceTile({
           onPaste={(event) => {
             event.preventDefault();
             const text = event.clipboardData.getData('text/plain');
+            const lines = splitPastedLines(text);
+            if (lines.length > 1 && onPasteMultiline) {
+              onPasteMultiline(lines, editRef.current?.textContent ?? '');
+              return;
+            }
             document.execCommand('insertText', false, text);
           }}
         />
@@ -150,6 +161,12 @@ export function SentenceTile({
           {sentence.content || <span className="tile-empty-hint">جملة فارغة — دبل كليك للكتابة</span>}
         </div>
       )}
+
+      {mergePreview ? (
+        <div className="tile-merge-preview">
+          <span>سيتم الدمج:</span> {mergePreview}
+        </div>
+      ) : null}
 
       {sentence.note ? <div className="tile-note">{sentence.note}</div> : null}
 

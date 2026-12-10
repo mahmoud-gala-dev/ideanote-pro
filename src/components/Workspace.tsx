@@ -12,6 +12,8 @@ import {
   Clipboard,
   Copy,
   FilePlus2,
+  FileText,
+  GripVertical,
   Layers,
   LayoutGrid,
   List,
@@ -31,8 +33,10 @@ import { blocksOf, useApp } from '../store/store';
 import { useProjectSentences } from '../store/selectors';
 import { SENTENCE_COLORS, colorTokens } from '../lib/palette';
 import { splitText, toPlainText } from '../lib/text';
+import { isMergeDrop, splitPastedLines } from '../lib/dragDrop';
 import { SentenceTile } from './SentenceTile';
 import { EditorToolbar } from './EditorToolbar';
+import { ArticleModal } from './ArticleModal';
 import { action, heading, separator, swatchRow, useContextMenu } from './ContextMenu';
 import type { MenuEntry } from './ContextMenu';
 import { Modal } from './Modal';
@@ -71,6 +75,9 @@ export function Workspace({ project }: { project: Project }) {
   const moveSentences = useApp((s) => s.moveSentences);
   const setFreePositions = useApp((s) => s.setFreePositions);
   const setOwnLine = useApp((s) => s.setSentencesOwnLine);
+  const mergeInto = useApp((s) => s.mergeInto);
+  const addSentences = useApp((s) => s.addSentences);
+  const moveBlock = useApp((s) => s.moveBlock);
   const toggleFocusMode = useApp((s) => s.toggleFocusMode);
   const focusMode = useApp((s) => s.focusMode);
   const setProjectLayout = useApp((s) => s.setProjectLayout);
@@ -86,6 +93,9 @@ export function Workspace({ project }: { project: Project }) {
   const scrollTimer = useRef<number | null>(null);
   const [splitTarget, setSplitTarget] = useState<Sentence | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [mergeTargetId, setMergeTargetId] = useState<string | null>(null);
+  const [articleOpen, setArticleOpen] = useState(false);
+  const pointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const [noteTarget, setNoteTarget] = useState<Sentence | null>(null);
 
   const projectGroups = useMemo(() => groups.filter((g) => g.projectId === project.id), [groups, project.id]);
@@ -116,6 +126,17 @@ export function Workspace({ project }: { project: Project }) {
     });
     setFreePositions(project.id, positions);
   }, [project.layout, project.id, sentences, setFreePositions]);
+
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => {
+      pointerRef.current = { x: event.clientX, y: event.clientY };
+    };
+    window.addEventListener('pointermove', onMove);
+    return () => window.removeEventListener('pointermove', onMove);
+  }, []);
+
+  const isMergeTarget = (rect: { left: number; top: number; width: number; height: number } | null) =>
+    rect ? isMergeDrop(pointerRef.current, rect) : false;
 
   const handleScroll = () => {
     if (scrollTimer.current) window.clearTimeout(scrollTimer.current);
@@ -263,8 +284,10 @@ export function Workspace({ project }: { project: Project }) {
                 showToast('الحافظة فاضية', 'info');
                 return;
               }
-              const id = addSentence(project.id, { content: text.trim() });
-              if (id) setSelection([id]);
+              const lines = splitPastedLines(text);
+              const created = addSentences(project.id, lines);
+              if (created.length > 0) setSelection(created);
+              showToast(lines.length > 1 ? `اتقسمت ${lines.length} جمل` : 'تم اللصق', 'ok');
             } catch {
               showToast('المتصفح منع قراءة الحافظة', 'error');
             }
@@ -275,6 +298,9 @@ export function Workspace({ project }: { project: Project }) {
       action('focus', focusMode ? 'خروج من وضع التركيز' : 'وضع التركيز — النص بس', toggleFocusMode, {
         icon: <Focus size={14} />,
         shortcut: 'Ctrl+Shift+F',
+      }),
+      action('article', 'المقال — معاينة وتصدير', () => setArticleOpen(true), {
+        icon: <FileText size={14} />,
       }),
       action('select-all', 'تحديد كل الجمل', selectAll),
       separator,
@@ -327,18 +353,49 @@ export function Workspace({ project }: { project: Project }) {
       const data = event.active.data.current as { type?: string; sentenceId?: string } | undefined;
       setDraggingId(data?.type === 'sentence' && data.sentenceId ? data.sentenceId : null);
     },
+    onDragOver(event) {
+      const overData = event.over?.data.current as { type?: string; sentenceId?: string } | undefined;
+      if (overData?.type !== 'sentence' || !event.over || event.active.id === event.over.id) {
+        setMergeTargetId(null);
+        return;
+      }
+      setMergeTargetId(isMergeTarget(event.over.rect) ? String(event.over.id) : null);
+    },
     onDragCancel() {
       setDraggingId(null);
+      setMergeTargetId(null);
     },
     onDragEnd(event) {
       setDraggingId(null);
+      setMergeTargetId(null);
       const activeData = event.active.data.current as
-        | { type?: string; sentenceId?: string; snippetId?: string }
+        | { type?: string; sentenceId?: string; snippetId?: string; groupId?: string }
         | undefined;
       const overData = event.over?.data.current as
         | { type?: string; sentenceId?: string; groupId?: string }
         | undefined;
       if (!activeData) return;
+
+      if (activeData.type === 'block' && activeData.groupId) {
+        const blockKey = activeData.groupId;
+        if (overData?.type === 'group' && overData.groupId && overData.groupId !== blockKey) {
+          moveBlock(project.id, blockKey, overData.groupId);
+          return;
+        }
+        if (overData?.type === 'sentence' && event.over) {
+          const targetSentence = sentenceById.get(String(event.over.id));
+          const targetKey = targetSentence?.groupId ?? String(event.over.id);
+          if (targetKey !== blockKey) moveBlock(project.id, blockKey, targetKey);
+          return;
+        }
+        if (overData?.type === 'new-block') {
+          const all = blocksOf(sentences);
+          const last = all[all.length - 1];
+          const targetKey = last ? last.groupId ?? last.ids[0] : null;
+          if (targetKey && targetKey !== blockKey) moveBlock(project.id, blockKey, targetKey);
+        }
+        return;
+      }
 
       if (activeData.type === 'snippet' && activeData.snippetId) {
         if (!event.over) return;
@@ -365,6 +422,16 @@ export function Workspace({ project }: { project: Project }) {
       if (overData?.type === 'new-block') {
         const id = createGroup(project.id, [moved.id]);
         if (id) showToast('كتلة جديدة — سمّها من رأس الكتلة', 'ok');
+        return;
+      }
+      if (
+        overData?.type === 'sentence' &&
+        event.over &&
+        String(event.over.id) !== moved.id &&
+        isMergeTarget(event.over.rect)
+      ) {
+        mergeInto(String(event.over.id), [moved.id]);
+        showToast('تم دمج الجملة — Ctrl+Z للتراجع', 'ok');
         return;
       }
       if (!event.over || event.active.id === event.over.id) return;
@@ -406,6 +473,18 @@ export function Workspace({ project }: { project: Project }) {
         onStartEdit={() => startEdit(sentence.id)}
         onCommit={(text, opts) => commitEdit(sentence, text, opts.createNext)}
         onCancel={() => setEditing(null)}
+        mergePreview={
+          mergeTargetId === sentence.id
+            ? (sentenceById.get(draggingId ?? '')?.content ?? null)
+            : null
+        }
+        onPasteMultiline={(lines, currentText) => {
+          const first = [currentText.trim(), lines[0]].filter(Boolean).join(' ');
+          updateSentence(sentence.id, { content: first });
+          setEditing(null);
+          const created = addSentences(project.id, lines.slice(1), sentence.id);
+          showToast(created.length > 0 ? `اتقسمت ${lines.length} جمل` : 'تم اللصق', 'ok');
+        }}
         onContextMenu={(event) => sentenceMenu(event, sentence)}
         onOpenNote={() => setNoteTarget(sentence)}
         dragHandleProps={injected.dragHandleProps}
@@ -432,6 +511,7 @@ export function Workspace({ project }: { project: Project }) {
             if (id) showToast('تم إنشاء المجموعة — الجمل لسه منفصلة وقابلة للتعديل', 'ok');
           }}
           onNewSentence={() => newSentence(null)}
+          onArticle={() => setArticleOpen(true)}
         />
         <div
           className="editor-surface"
@@ -443,8 +523,12 @@ export function Workspace({ project }: { project: Project }) {
             emptyMenu(event);
           }}
           onClick={(event) => {
-            if ((event.target as HTMLElement).closest('.tile, .group-box')) return;
-            clearSelection();
+            if ((event.target as HTMLElement).closest('.tile, .group-box, .new-block-zone, .editor-toolbar')) return;
+            if (event.shiftKey || event.metaKey || event.ctrlKey) {
+              clearSelection();
+              return;
+            }
+            newSentence(null);
           }}
         >
           {sentences.length === 0 ? (
@@ -495,6 +579,13 @@ export function Workspace({ project }: { project: Project }) {
         </div>
       </div>
 
+      <ArticleModal
+        open={articleOpen}
+        project={project}
+        sentences={sentences}
+        groups={projectGroups}
+        onClose={() => setArticleOpen(false)}
+      />
       <SplitModal
         sentence={splitTarget}
         onClose={() => setSplitTarget(null)}
@@ -624,6 +715,7 @@ function GroupBox({
       }}
     >
       <div className="group-head">
+        <GroupDragHandle groupId={group.id} />
         <button
           type="button"
           className="icon-btn"
@@ -661,6 +753,27 @@ function GroupBox({
         <div className={`group-body${layout === 'vertical' ? ' vertical' : ''}`}>{children}</div>
       )}
     </div>
+  );
+}
+
+function GroupDragHandle({ groupId }: { groupId: string }) {
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: `block-${groupId}`,
+    data: { type: 'block', groupId },
+  });
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      className={`icon-btn block-handle${isDragging ? ' dragging' : ''}`}
+      style={{ width: 20, height: 20, transform: CSS.Translate.toString(transform) }}
+      title="اسحب لترتيب الكتلة"
+      aria-label="اسحب لترتيب الكتلة"
+      {...attributes}
+      {...listeners}
+    >
+      <GripVertical size={12} />
+    </button>
   );
 }
 

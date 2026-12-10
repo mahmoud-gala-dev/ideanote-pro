@@ -102,3 +102,30 @@ export function printProjectPdf(project: Project, sentences: Sentence[]): boolea
   win.document.close();
   return true;
 }
+
+/** Prints the article version of a project (paragraphs, no tiles). */
+export function printArticle(title: string, description: string, paragraphs: string[]): boolean {
+  const win = window.open('', '_blank', 'width=900,height=1000');
+  if (!win) return false;
+  const body = paragraphs
+    .map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`)
+    .join('');
+  win.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8" />
+<title>${escapeHtml(title)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: 'Cairo', system-ui, sans-serif; margin: 32px; color: #111; line-height: 2; max-width: 760px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  .meta { color: #666; font-size: 12px; margin-bottom: 22px; }
+  p { margin: 0 0 14px; text-align: justify; }
+  @media print { body { margin: 12mm; } }
+</style></head><body>
+<h1>${escapeHtml(title)}</h1>
+<div class="meta">${escapeHtml(description || '')} — ${new Date().toLocaleString('ar-EG')}</div>
+${body}
+<script>window.onload = function () { setTimeout(function () { window.print(); }, 400); };</script>
+</body></html>`);
+  win.document.close();
+  return true;
+}

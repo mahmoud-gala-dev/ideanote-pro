@@ -96,6 +96,9 @@ interface StoreState extends AppData {
   purgeSentence: (id: string) => void;
   duplicateSentences: (ids: string[]) => void;
   moveSentences: (projectId: string, orderedIds: string[], groupAssignment?: Record<string, string | null>) => void;
+  addSentences: (projectId: string, contents: string[], afterId?: string | null) => string[];
+  mergeInto: (targetId: string, sourceIds: string[]) => void;
+  moveBlock: (projectId: string, blockKey: string, targetKey: string) => void;
   setSentencesType: (ids: string[], typeId: string | null) => void;
   setSentencesColorOverride: (ids: string[], color: ColorKey | null) => void;
   toggleSentencesFlag: (ids: string[], flag: 'favorite' | 'bold' | 'italic' | 'underline' | 'strike') => void;
@@ -532,6 +535,98 @@ export const useApp = create<StoreState>()((set, get) => {
             updatedAt: nowIso(),
           };
         }),
+        projects: touchProject(data.projects, projectId),
+      }), projectId);
+    },
+    addSentences: (projectId, contents, afterId) => {
+      const project = get().projects.find((p) => p.id === projectId);
+      const cleaned = contents.map((c) => c.trim()).filter((c) => c.length > 0);
+      if (!project || cleaned.length === 0) return [];
+      const state = get();
+      const live = liveSentences(state.sentences.filter((s) => s.projectId === projectId));
+      const anchor = afterId ? live.find((s) => s.id === afterId) : live[live.length - 1];
+      const insertAt = afterId && anchor ? live.findIndex((s) => s.id === anchor.id) + 1 : live.length;
+      const created: Sentence[] = cleaned.map((content, offset) => ({
+        id: newId('sen'),
+        projectId,
+        content,
+        note: '',
+        color: anchor?.color ?? 'blue',
+        colorOverride: null,
+        typeId: anchor?.typeId ?? null,
+        groupId: anchor?.groupId ?? null,
+        textColor: null,
+        fontSize: anchor?.fontSize ?? get().settings.baseFontSize,
+        bold: false,
+        italic: false,
+        underline: false,
+        strike: false,
+        align: 'right',
+        ownLine: false,
+        favorite: false,
+        freeX: null,
+        freeY: null,
+        order: insertAt + offset,
+        createdAt: nowIso(),
+        updatedAt: nowIso(),
+        deletedAt: null,
+      }));
+      const ordered = [
+        ...live.slice(0, insertAt).map((s) => s.id),
+        ...created.map((c) => c.id),
+        ...live.slice(insertAt).map((s) => s.id),
+      ];
+      apply('لصق جمل', `${created.length} جمل`, (data) => ({
+        sentences: withOrder([...data.sentences, ...created], projectId, ordered),
+        projects: touchProject(data.projects, projectId),
+      }), projectId);
+      return created.map((c) => c.id);
+    },
+    mergeInto: (targetId, sourceIds) => {
+      const state = get();
+      const target = state.sentences.find((s) => s.id === targetId);
+      if (!target || target.deletedAt) return;
+      const sources = liveSentences(
+        state.sentences.filter((s) => sourceIds.includes(s.id) && s.id !== targetId && !s.deletedAt),
+      );
+      if (sources.length === 0) return;
+      const merged = [target.content, ...sources.map((s) => s.content)]
+        .map((text) => text.trim())
+        .filter(Boolean)
+        .join(' ');
+      const removed = new Set(sources.map((s) => s.id));
+      const remaining = liveSentences(state.sentences.filter((s) => s.projectId === target.projectId))
+        .filter((s) => !removed.has(s.id))
+        .map((s) => s.id);
+      apply('دمج الجمل', snippetExcerpt(merged, 40), (data) => ({
+        sentences: withOrder(
+          data.sentences.map((s) => {
+            if (s.id === targetId) return { ...s, content: merged, updatedAt: nowIso() };
+            if (removed.has(s.id)) return { ...s, deletedAt: nowIso(), updatedAt: nowIso() };
+            return s;
+          }),
+          target.projectId,
+          remaining,
+        ),
+        projects: touchProject(data.projects, target.projectId),
+      }), target.projectId);
+    },
+    moveBlock: (projectId, blockKey, targetKey) => {
+      const state = get();
+      const live = liveSentences(state.sentences.filter((s) => s.projectId === projectId));
+      const blocks = blocksOf(live).map((block) => ({
+        key: block.groupId ?? block.ids[0],
+        ids: block.ids,
+      }));
+      const from = blocks.findIndex((block) => block.key === blockKey);
+      const to = blocks.findIndex((block) => block.key === targetKey);
+      if (from < 0 || to < 0 || from === to) return;
+      const next = [...blocks];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      const ordered = next.flatMap((block) => block.ids);
+      apply('ترتيب الكتل', '', (data) => ({
+        sentences: withOrder(data.sentences, projectId, ordered),
         projects: touchProject(data.projects, projectId),
       }), projectId);
     },
