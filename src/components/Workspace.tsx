@@ -670,9 +670,8 @@ function NewBlockZone({ visible }: { visible: boolean }) {
     <div
       ref={setNodeRef}
       className={`new-block-zone${isOver ? ' over' : ''}${visible ? ' visible' : ''}`}
-      aria-hidden={!visible}
     >
-      <Layers size={14} /> أفلت هنا لكتلة جديدة
+      <Layers size={14} /> اسحب جملة هنا لكتلة جديدة
     </div>
   );
 }
