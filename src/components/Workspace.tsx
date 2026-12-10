@@ -157,6 +157,14 @@ export function Workspace({ project }: { project: Project }) {
     [addSentence, project.id, selection, setEditing, setSelection],
   );
 
+  const newSentenceAtEnd = () => {
+    const id = addSentence(project.id, { afterId: null });
+    if (id) {
+      setEditing(id);
+      setSelection([id]);
+    }
+  };
+
   const startEdit = (id: string) => {
     setEditing(id);
     setSelection([id]);
@@ -480,9 +488,12 @@ export function Workspace({ project }: { project: Project }) {
         }
         onPasteMultiline={(lines, currentText) => {
           const first = [currentText.trim(), lines[0]].filter(Boolean).join(' ');
+          // keep the DOM in sync so the blur-commit that follows writes the same text back
+          const node = document.querySelector(`[data-sentence-id="${sentence.id}"] .tile-text[contenteditable]`);
+          if (node) node.textContent = first;
           updateSentence(sentence.id, { content: first });
-          setEditing(null);
           const created = addSentences(project.id, lines.slice(1), sentence.id);
+          setEditing(null);
           showToast(created.length > 0 ? `اتقسمت ${lines.length} جمل` : 'تم اللصق', 'ok');
         }}
         onContextMenu={(event) => sentenceMenu(event, sentence)}
@@ -528,7 +539,7 @@ export function Workspace({ project }: { project: Project }) {
               clearSelection();
               return;
             }
-            newSentence(null);
+            newSentenceAtEnd();
           }}
         >
           {sentences.length === 0 ? (
