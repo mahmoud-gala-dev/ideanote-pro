@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { DndContext, PointerSensor, KeyboardSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
+import {
+  DndContext,
+  PointerSensor,
+  KeyboardSensor,
+  closestCenter,
+  pointerWithin,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+import type { CollisionDetection } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { useApp } from './store/store';
 import { useActiveProject } from './store/selectors';
@@ -52,6 +61,15 @@ export default function App() {
 
   useKeyboardShortcuts();
 
+  // The drop strip under the sentences wins whenever the pointer is inside it, otherwise the
+  // nearest tile decides, which is what reordering needs.
+  const collisionDetection: CollisionDetection = (args) => {
+    const underPointer = pointerWithin(args);
+    const dropStrip = underPointer.find((collision) => collision.id === 'new-block');
+    if (dropStrip) return [dropStrip];
+    return closestCenter(args);
+  };
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -59,7 +77,7 @@ export default function App() {
 
   return (
     <ContextMenuProvider>
-      <DndContext sensors={sensors} collisionDetection={closestCenter}>
+      <DndContext sensors={sensors} collisionDetection={collisionDetection}>
         <div className={`shell${focusMode ? ' focus-mode' : ''}`}>
           <Sidebar open={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
           <div className="main-col">
