@@ -23,7 +23,14 @@ export interface MenuSeparator {
   id: string;
 }
 
-export type MenuEntry = MenuAction | MenuHeading | MenuSeparator;
+export interface MenuSwatches {
+  kind: 'swatches';
+  id: string;
+  colors: { key: string; label: string; solid: string }[];
+  onPick: (key: string) => void;
+}
+
+export type MenuEntry = MenuAction | MenuHeading | MenuSeparator | MenuSwatches;
 
 interface MenuState {
   x: number;
@@ -58,6 +65,14 @@ export const separator: MenuSeparator = { kind: 'separator', id: 'sep' };
 
 export function heading(id: string, label: string): MenuHeading {
   return { kind: 'heading', id, label };
+}
+
+export function swatchRow(
+  id: string,
+  colors: { key: string; label: string; solid: string }[],
+  onPick: (key: string) => void,
+): MenuSwatches {
+  return { kind: 'swatches', id, colors, onPick };
 }
 
 export function ContextMenuProvider({ children }: { children: ReactNode }) {
@@ -113,6 +128,25 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
         <div className="context-menu" ref={menuRef} role="menu" style={{ left: menu.x, top: menu.y }}>
           {menu.entries.map((entry) => {
             if (entry.kind === 'separator') return <div key={entry.id} className="menu-sep" />;
+            if (entry.kind === 'swatches')
+              return (
+                <div key={entry.id} className="menu-swatches">
+                  {entry.colors.map((color) => (
+                    <button
+                      key={color.key}
+                      type="button"
+                      className="swatch"
+                      style={{ background: color.solid }}
+                      title={color.label}
+                      aria-label={color.label}
+                      onClick={() => {
+                        closeMenu();
+                        entry.onPick(color.key);
+                      }}
+                    />
+                  ))}
+                </div>
+              );
             if (entry.kind === 'heading')
               return (
                 <div key={entry.id} className="menu-label">

@@ -177,6 +177,7 @@ export function sanitizeData(raw: unknown): AppData {
         underline: bool(row.underline),
         strike: bool(row.strike),
         align: row.align === 'left' || row.align === 'center' ? row.align : 'right',
+        ownLine: bool(row.ownLine),
         favorite: bool(row.favorite),
         freeX: nullableNum(row.freeX),
         freeY: nullableNum(row.freeY),

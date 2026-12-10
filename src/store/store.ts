@@ -52,6 +52,7 @@ interface StoreState extends AppData {
   searchOpen: boolean;
   shortcutsOpen: boolean;
   mergeDraft: string[] | null;
+  focusMode: boolean;
   multiTabOthers: number;
   multiTabDismissed: boolean;
 
@@ -61,6 +62,8 @@ interface StoreState extends AppData {
   setMultiTabOthers: (count: number) => void;
   dismissMultiTabNotice: () => void;
   applyRemoteData: (data: AppData) => void;
+  setFocusMode: (on: boolean) => void;
+  toggleFocusMode: () => void;
 
   setRoute: (route: Route) => void;
   setQuery: (query: string) => void;
@@ -98,6 +101,7 @@ interface StoreState extends AppData {
   toggleSentencesFlag: (ids: string[], flag: 'favorite' | 'bold' | 'italic' | 'underline' | 'strike') => void;
   setSentencesFontSize: (ids: string[], size: number) => void;
   setSentencesAlign: (ids: string[], align: Sentence['align']) => void;
+  setSentencesOwnLine: (ids: string[], value: boolean) => void;
   setFreePositions: (projectId: string, positions: Record<string, { x: number; y: number }>) => void;
   splitSentence: (id: string, parts: string[]) => void;
 
@@ -240,6 +244,7 @@ export const useApp = create<StoreState>()((set, get) => {
     query: '',
     panelOpen: true,
     panelTab: 'merge',
+    focusMode: false,
     multiTabOthers: 0,
     multiTabDismissed: false,
     editingId: null,
@@ -256,6 +261,8 @@ export const useApp = create<StoreState>()((set, get) => {
     markSaved: () => set({ dirty: false, lastSavedAt: nowIso() }),
     showToast: (text, tone = 'ok') => set({ toast: { id: newId('toast'), text, tone } }),
     dismissToast: () => set({ toast: null }),
+    setFocusMode: (on) => set({ focusMode: on, editingId: on ? null : get().editingId }),
+    toggleFocusMode: () => set({ focusMode: !get().focusMode, editingId: null }),
     setMultiTabOthers: (count) => set({ multiTabOthers: count }),
     dismissMultiTabNotice: () => set({ multiTabDismissed: true }),
     applyRemoteData: (data) =>
@@ -442,6 +449,7 @@ export const useApp = create<StoreState>()((set, get) => {
         underline: false,
         strike: false,
         align: 'right',
+        ownLine: false,
         favorite: false,
         freeX: anchor && anchor.freeX !== null && anchor.freeY !== null ? anchor.freeX : null,
         freeY: anchor && anchor.freeX !== null && anchor.freeY !== null ? anchor.freeY + 64 : null,
@@ -573,6 +581,15 @@ export const useApp = create<StoreState>()((set, get) => {
       apply('محاذاة', align, (data) => ({
         sentences: data.sentences.map((s) =>
           ids.includes(s.id) ? { ...s, align, updatedAt: nowIso() } : s,
+        ),
+      }), projectId);
+    },
+    setSentencesOwnLine: (ids, value) => {
+      const state = get();
+      const projectId = state.sentences.find((s) => ids.includes(s.id))?.projectId ?? null;
+      apply(value ? 'سطر مستقل' : 'إلغاء السطر المستقل', value ? 'سطر لوحدها' : 'مع الجمل', (data) => ({
+        sentences: data.sentences.map((s) =>
+          ids.includes(s.id) ? { ...s, ownLine: value, updatedAt: nowIso() } : s,
         ),
       }), projectId);
     },

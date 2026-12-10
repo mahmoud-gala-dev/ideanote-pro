@@ -34,6 +34,7 @@ const sentence = (over: Partial<Sentence> & Pick<Sentence, 'id'>): Sentence => (
   underline: false,
   strike: false,
   align: 'right',
+  ownLine: false,
   favorite: false,
   freeX: null,
   freeY: null,

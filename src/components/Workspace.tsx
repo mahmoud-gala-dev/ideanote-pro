@@ -15,6 +15,7 @@ import {
   Layers,
   LayoutGrid,
   List,
+  Focus,
   Maximize,
   MousePointerClick,
   Pencil,
@@ -25,14 +26,14 @@ import {
   Trash2,
   Ungroup,
 } from 'lucide-react';
-import type { Project, Sentence, SentenceGroup, SentenceType } from '../types';
+import type { ColorKey, Project, Sentence, SentenceGroup, SentenceType } from '../types';
 import { blocksOf, useApp } from '../store/store';
 import { useProjectSentences } from '../store/selectors';
 import { SENTENCE_COLORS, colorTokens } from '../lib/palette';
 import { splitText, toPlainText } from '../lib/text';
 import { SentenceTile } from './SentenceTile';
 import { EditorToolbar } from './EditorToolbar';
-import { action, heading, separator, useContextMenu } from './ContextMenu';
+import { action, heading, separator, swatchRow, useContextMenu } from './ContextMenu';
 import type { MenuEntry } from './ContextMenu';
 import { Modal } from './Modal';
 import { buildPlainText, downloadTextFile, safeFilename } from '../lib/exporters';
@@ -69,6 +70,9 @@ export function Workspace({ project }: { project: Project }) {
   const removeFromGroup = useApp((s) => s.removeFromGroup);
   const moveSentences = useApp((s) => s.moveSentences);
   const setFreePositions = useApp((s) => s.setFreePositions);
+  const setOwnLine = useApp((s) => s.setSentencesOwnLine);
+  const toggleFocusMode = useApp((s) => s.toggleFocusMode);
+  const focusMode = useApp((s) => s.focusMode);
   const setProjectLayout = useApp((s) => s.setProjectLayout);
   const selectAll = useApp((s) => s.selectAll);
   const clearSelection = useApp((s) => s.clearSelection);
@@ -81,6 +85,7 @@ export function Workspace({ project }: { project: Project }) {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const scrollTimer = useRef<number | null>(null);
   const [splitTarget, setSplitTarget] = useState<Sentence | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
   const [noteTarget, setNoteTarget] = useState<Sentence | null>(null);
 
   const projectGroups = useMemo(() => groups.filter((g) => g.projectId === project.id), [groups, project.id]);
@@ -183,6 +188,21 @@ export function Workspace({ project }: { project: Project }) {
       separator,
       action('split', 'فصل الجملة إلى أجزاء', () => setSplitTarget(sentence), { icon: <Scissors size={14} /> }),
       action(
+        'own-line',
+        sentence.ownLine ? 'إلغاء السطر المستقل' : 'جملة في سطر لوحدها',
+        () => setOwnLine(ids, !sentence.ownLine),
+        { icon: <List size={14} /> },
+      ),
+      action(
+        'new-block',
+        'كتلة جديدة من الجملة',
+        () => {
+          const id = createGroup(project.id, ids);
+          if (id) showToast('كتلة جديدة — سمّها من رأس الكتلة', 'ok');
+        },
+        { icon: <Layers size={14} /> },
+      ),
+      action(
         'group',
         'تجميع المحدد في مجموعة',
         () => {
@@ -214,20 +234,14 @@ export function Workspace({ project }: { project: Project }) {
       ),
       action('type-none', 'بدون نوع', () => setType(ids, null)),
       heading('colors', 'لون مخصص للجملة'),
-      ...SENTENCE_COLORS.slice(0, 6).map((color) =>
-        action(`color-${color.key}`, color.labelAr, () => setColor(ids, color.key), {
-          icon: (
-            <span
-              style={{
-                width: 10,
-                height: 10,
-                borderRadius: 3,
-                background: color.solid,
-                display: 'inline-block',
-              }}
-            />
-          ),
-        }),
+      swatchRow(
+        'colors-row',
+        SENTENCE_COLORS.map((color) => ({
+          key: color.key,
+          label: `${color.labelAr} / ${color.labelEn}`,
+          solid: color.solid,
+        })),
+        (key) => setColor(ids, key as ColorKey),
       ),
       separator,
       action('delete', 'حذف', () => deleteSentences(ids), { icon: <Trash2 size={14} />, danger: true }),
@@ -258,6 +272,10 @@ export function Workspace({ project }: { project: Project }) {
         },
         { icon: <Clipboard size={14} /> },
       ),
+      action('focus', focusMode ? 'خروج من وضع التركيز' : 'وضع التركيز — النص بس', toggleFocusMode, {
+        icon: <Focus size={14} />,
+        shortcut: 'Ctrl+Shift+F',
+      }),
       action('select-all', 'تحديد كل الجمل', selectAll),
       separator,
       action('copy-all', 'نسخ كل الجمل', copyAll, { icon: <Copy size={14} /> }),
@@ -287,25 +305,14 @@ export function Workspace({ project }: { project: Project }) {
       action('up', 'تحريك لأعلى', () => moveGroup(group.id, -1), { icon: <ArrowUp size={14} /> }),
       action('down', 'تحريك لأسفل', () => moveGroup(group.id, 1), { icon: <ArrowDown size={14} /> }),
       separator,
-      ...SENTENCE_COLORS.slice(0, 6).map((color) =>
-        action(
-          `gcolor-${color.key}`,
-          `لون المجموعة: ${color.labelAr}`,
-          () => updateGroup(group.id, { color: color.key }),
-          {
-            icon: (
-              <span
-                style={{
-                  width: 10,
-                  height: 10,
-                  borderRadius: 3,
-                  background: color.solid,
-                  display: 'inline-block',
-                }}
-              />
-            ),
-          },
-        ),
+      swatchRow(
+        'gcolors-row',
+        SENTENCE_COLORS.map((color) => ({
+          key: color.key,
+          label: `${color.labelAr} / ${color.labelEn}`,
+          solid: color.solid,
+        })),
+        (key) => updateGroup(group.id, { color: key as ColorKey }),
       ),
       separator,
       action('dissolve', 'حل المجموعة (الجمل تفضل موجودة)', () => dissolveGroup(group.id), {
@@ -316,7 +323,15 @@ export function Workspace({ project }: { project: Project }) {
   };
 
   useDndMonitor({
+    onDragStart(event) {
+      const data = event.active.data.current as { type?: string; sentenceId?: string } | undefined;
+      setDraggingId(data?.type === 'sentence' && data.sentenceId ? data.sentenceId : null);
+    },
+    onDragCancel() {
+      setDraggingId(null);
+    },
     onDragEnd(event) {
+      setDraggingId(null);
       const activeData = event.active.data.current as
         | { type?: string; sentenceId?: string; snippetId?: string }
         | undefined;
@@ -347,6 +362,11 @@ export function Workspace({ project }: { project: Project }) {
         return;
       }
 
+      if (overData?.type === 'new-block') {
+        const id = createGroup(project.id, [moved.id]);
+        if (id) showToast('كتلة جديدة — سمّها من رأس الكتلة', 'ok');
+        return;
+      }
       if (!event.over || event.active.id === event.over.id) return;
       if (overData?.type === 'group' && overData.groupId && overData.groupId !== moved.groupId) {
         addToGroup(overData.groupId, [moved.id]);
@@ -468,6 +488,7 @@ export function Workspace({ project }: { project: Project }) {
                     </GroupBox>
                   );
                 })}
+                <NewBlockZone visible={draggingId !== null} />
               </div>
             </SortableContext>
           )}
@@ -639,6 +660,19 @@ function GroupBox({
       {group.collapsed ? null : (
         <div className={`group-body${layout === 'vertical' ? ' vertical' : ''}`}>{children}</div>
       )}
+    </div>
+  );
+}
+
+function NewBlockZone({ visible }: { visible: boolean }) {
+  const { setNodeRef, isOver } = useDroppable({ id: 'new-block', data: { type: 'new-block' } });
+  return (
+    <div
+      ref={setNodeRef}
+      className={`new-block-zone${isOver ? ' over' : ''}${visible ? ' visible' : ''}`}
+      aria-hidden={!visible}
+    >
+      <Layers size={14} /> أفلت هنا لكتلة جديدة
     </div>
   );
 }

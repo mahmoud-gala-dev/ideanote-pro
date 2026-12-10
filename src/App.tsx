@@ -23,7 +23,7 @@ import { CategoryModal } from './components/CategoryModal';
 import { ToastStack } from './components/Toast';
 import { flushPersistence } from './lib/persist';
 import { startTabPresence } from './lib/tabs';
-import { X } from 'lucide-react';
+import { Minimize2, X } from 'lucide-react';
 import { buildPlainText, downloadTextFile, safeFilename } from './lib/exporters';
 
 export default function App() {
@@ -36,6 +36,8 @@ export default function App() {
   const multiTabDismissed = useApp((s) => s.multiTabDismissed);
   const setMultiTabOthers = useApp((s) => s.setMultiTabOthers);
   const dismissMultiTabNotice = useApp((s) => s.dismissMultiTabNotice);
+  const focusMode = useApp((s) => s.focusMode);
+  const toggleFocusMode = useApp((s) => s.toggleFocusMode);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => startTabPresence(setMultiTabOthers), [setMultiTabOthers]);
@@ -58,7 +60,7 @@ export default function App() {
   return (
     <ContextMenuProvider>
       <DndContext sensors={sensors} collisionDetection={closestCenter}>
-        <div className="shell">
+        <div className={`shell${focusMode ? ' focus-mode' : ''}`}>
           <Sidebar open={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
           <div className="main-col">
             <TopBar onToggleSidebar={() => setSidebarOpen((v) => !v)} />
@@ -102,6 +104,11 @@ export default function App() {
           <SnippetsPanel />
         </div>
       </DndContext>
+      {focusMode ? (
+        <button type="button" className="focus-exit" onClick={toggleFocusMode} title="خروج من وضع التركيز (Esc)">
+          <Minimize2 size={14} /> خروج من التركيز
+        </button>
+      ) : null}
       <SearchOverlay />
       <ShortcutsModal />
       <ProjectModal />
@@ -133,7 +140,13 @@ function useKeyboardShortcuts() {
       if (event.key === 'Escape') {
         if (state.searchOpen) state.setSearchOpen(false);
         else if (state.editingId) state.setEditing(null);
+        else if (state.focusMode) state.setFocusMode(false);
         else state.clearSelection();
+        return;
+      }
+      if (mod && event.shiftKey && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        state.toggleFocusMode();
         return;
       }
       if (!mod) {

@@ -80,6 +80,7 @@ export function SentenceTile({
   };
 
   const tileStyle: CSSProperties = {
+    ['--tile-solid' as string]: tokens.solid,
     background,
     color: foreground,
     fontSize: `${sentence.fontSize}px`,
@@ -95,7 +96,7 @@ export function SentenceTile({
   return (
     <div
       ref={setNodeRef}
-      className={`tile${selected ? ' selected' : ''}${dragging ? ' dragging' : ''}`}
+      className={`tile${selected ? ' selected' : ''}${dragging ? ' dragging' : ''}${sentence.ownLine ? ' own-line' : ''}`}
       style={tileStyle}
       data-sentence-id={sentence.id}
       onMouseDown={(event) => {

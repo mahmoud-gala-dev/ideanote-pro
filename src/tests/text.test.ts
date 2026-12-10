@@ -29,6 +29,7 @@ const makeSentence = (id: string, order: number, content = ''): Sentence => ({
   underline: false,
   strike: false,
   align: 'right',
+  ownLine: false,
   favorite: false,
   freeX: null,
   freeY: null,

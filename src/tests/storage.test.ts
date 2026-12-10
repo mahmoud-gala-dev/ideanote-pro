@@ -33,6 +33,7 @@ const sentence = (over: Partial<Sentence> = {}): Sentence => ({
   underline: false,
   strike: false,
   align: 'right',
+  ownLine: false,
   favorite: true,
   freeX: null,
   freeY: null,

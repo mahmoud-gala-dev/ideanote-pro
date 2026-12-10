@@ -8,6 +8,7 @@ import {
   AlignRight,
   Bold,
   CopyPlus,
+  Focus,
   Italic,
   Layers,
   Minus,
@@ -19,6 +20,7 @@ import {
   Trash2,
   Underline,
   Undo2,
+  WrapText,
 } from 'lucide-react';
 import { useApp } from '../store/store';
 import { colorTokens, FONT_SIZES, SENTENCE_COLORS } from '../lib/palette';
@@ -44,6 +46,9 @@ export function EditorToolbar({ selected, layout, onLayout, onSplit, onGroup, on
   const setFontSize = useApp((s) => s.setSentencesFontSize);
   const setType = useApp((s) => s.setSentencesType);
   const setColor = useApp((s) => s.setSentencesColorOverride);
+  const setOwnLine = useApp((s) => s.setSentencesOwnLine);
+  const focusMode = useApp((s) => s.focusMode);
+  const toggleFocusMode = useApp((s) => s.toggleFocusMode);
   const duplicate = useApp((s) => s.duplicateSentences);
   const remove = useApp((s) => s.deleteSentences);
   const showToast = useApp((s) => s.showToast);
@@ -250,6 +255,14 @@ export function EditorToolbar({ selected, layout, onLayout, onSplit, onGroup, on
         >
           <Star size={15} />
         </button>
+        <button
+          type="button"
+          className={`icon-btn${first?.ownLine ? ' active' : ''}`}
+          onClick={guard(() => setOwnLine(ids, !first?.ownLine))}
+          title="جملة في سطر لوحدها"
+        >
+          <WrapText size={15} />
+        </button>
         <button type="button" className="icon-btn" onClick={guard(onSplit)} title="فصل الجملة">
           <Scissors size={15} />
         </button>
@@ -287,6 +300,15 @@ export function EditorToolbar({ selected, layout, onLayout, onSplit, onGroup, on
           <Maximize size={15} />
         </button>
       </div>
+      <div className="tool-sep" />
+      <button
+        type="button"
+        className={`icon-btn${focusMode ? ' active' : ''}`}
+        onClick={toggleFocusMode}
+        title="وضع التركيز — النص بس (Ctrl+Shift+F)"
+      >
+        <Focus size={15} />
+      </button>
       <div className="tool-sep" />
       <button type="button" className="btn small" onClick={onNewSentence} title="جملة جديدة (Ctrl+N)">
         <Plus size={13} /> إدراج جملة

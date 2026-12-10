@@ -1,6 +1,22 @@
 export type LayoutMode = 'flow' | 'free' | 'vertical';
 
-export type ColorKey = 'blue' | 'green' | 'purple' | 'orange' | 'pink' | 'yellow' | 'cyan' | 'slate';
+export type ColorKey =
+  | 'blue'
+  | 'green'
+  | 'purple'
+  | 'orange'
+  | 'pink'
+  | 'yellow'
+  | 'cyan'
+  | 'slate'
+  | 'teal'
+  | 'indigo'
+  | 'lime'
+  | 'amber'
+  | 'rose'
+  | 'sky'
+  | 'violet'
+  | 'brown';
 
 export type TextAlign = 'right' | 'center' | 'left';
 
@@ -20,6 +36,8 @@ export interface Sentence {
   underline: boolean;
   strike: boolean;
   align: TextAlign;
+  /** Forces the tile onto its own line in the flow layout. */
+  ownLine: boolean;
   favorite: boolean;
   freeX: number | null;
   freeY: number | null;
