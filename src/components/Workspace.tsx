@@ -716,7 +716,7 @@ function GroupBox({
   useEffect(() => setName(group.name), [group.name]);
   return (
     <div
-      className={`group-box${isOver ? ' dnd-over' : ''}`}
+      className={`group-box${isOver ? " dnd-over block-over" : ""}`}
       ref={setNodeRef}
       style={{ '--group-color': tokens.solid } as CSSProperties}
       onContextMenu={(event) => {
