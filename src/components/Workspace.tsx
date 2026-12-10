@@ -135,9 +135,6 @@ export function Workspace({ project }: { project: Project }) {
     return () => window.removeEventListener('pointermove', onMove);
   }, []);
 
-  const isMergeTarget = (rect: { left: number; top: number; width: number; height: number } | null) =>
-    rect ? isMergeDrop(pointerRef.current, rect) : false;
-
   const handleScroll = () => {
     if (scrollTimer.current) window.clearTimeout(scrollTimer.current);
     const node = surfaceRef.current;
@@ -361,13 +358,19 @@ export function Workspace({ project }: { project: Project }) {
       const data = event.active.data.current as { type?: string; sentenceId?: string } | undefined;
       setDraggingId(data?.type === 'sentence' && data.sentenceId ? data.sentenceId : null);
     },
-    onDragOver(event) {
-      const overData = event.over?.data.current as { type?: string; sentenceId?: string } | undefined;
-      if (overData?.type !== 'sentence' || !event.over || event.active.id === event.over.id) {
+    onDragMove(event) {
+      const over = event.over;
+      const overData = over?.data.current as { type?: string } | undefined;
+      if (!over || overData?.type !== 'sentence' || String(event.active.id) === String(over.id)) {
         setMergeTargetId(null);
         return;
       }
-      setMergeTargetId(isMergeTarget(event.over.rect) ? String(event.over.id) : null);
+      const activator = event.activatorEvent as unknown as { clientX?: number; clientY?: number } | undefined;
+      const point =
+        typeof activator?.clientX === 'number' && typeof activator?.clientY === 'number'
+          ? { x: activator.clientX + event.delta.x, y: activator.clientY + event.delta.y }
+          : pointerRef.current;
+      setMergeTargetId(isMergeDrop(point, over.rect) ? String(over.id) : null);
     },
     onDragCancel() {
       setDraggingId(null);
@@ -436,7 +439,7 @@ export function Workspace({ project }: { project: Project }) {
         overData?.type === 'sentence' &&
         event.over &&
         String(event.over.id) !== moved.id &&
-        isMergeTarget(event.over.rect)
+        isMergeDrop(pointerRef.current, event.over.rect)
       ) {
         mergeInto(String(event.over.id), [moved.id]);
         showToast('تم دمج الجملة — Ctrl+Z للتراجع', 'ok');
