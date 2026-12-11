@@ -742,6 +742,31 @@ select:focus {
   min-height: 100%;
 }
 
+/* Hand tool: drag the surface to pan instead of selecting text or moving tiles. */
+.editor-surface.pan-ready,
+.editor-surface.pan-mode,
+.editor-surface.panning {
+  cursor: grab;
+  touch-action: none;
+}
+
+.editor-surface.pan-mode *,
+.editor-surface.panning * {
+  cursor: grab !important;
+}
+
+.editor-surface.panning,
+.editor-surface.panning * {
+  cursor: grabbing !important;
+}
+
+.editor-surface.pan-mode .tile,
+.editor-surface.pan-mode .group-box,
+.editor-surface.pan-mode .new-block-zone {
+  pointer-events: none;
+  user-select: none;
+}
+
 /* ---------- sentence tile ---------- */
 .tile {
   position: relative;

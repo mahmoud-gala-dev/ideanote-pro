@@ -35,6 +35,7 @@ import { startTabPresence } from './lib/tabs';
 import { isDemoId } from './lib/demo';
 import { Minimize2, X } from 'lucide-react';
 import { buildPlainText, downloadTextFile, safeFilename } from './lib/exporters';
+import { FONT_SIZES } from './lib/palette';
 
 export default function App() {
   const route = useApp((s) => s.route);
@@ -234,6 +235,54 @@ function useKeyboardShortcuts() {
         if ((event.key === 'Delete' || event.key === 'Backspace') && !typing && state.selection.length > 0) {
           event.preventDefault();
           state.deleteSentences(state.selection);
+          return;
+        }
+        if (typing) return;
+        const activeProjectId = state.ui.activeProjectId;
+        const active = state.projects.find((p) => p.id === activeProjectId);
+        const selected = state.sentences.filter((s) => state.selection.includes(s.id) && !s.deletedAt);
+        const key = event.key.toLowerCase();
+
+        if (key === 'h') {
+          event.preventDefault();
+          state.togglePanMode();
+          return;
+        }
+        if (active && (event.key === '1' || event.key === '2' || event.key === '3')) {
+          event.preventDefault();
+          state.setProjectLayout(active.id, event.key === '1' ? 'flow' : event.key === '2' ? 'vertical' : 'free');
+          return;
+        }
+        if (event.key === 'F2' && selected.length === 1) {
+          event.preventDefault();
+          state.setSelection([selected[0].id]);
+          state.setEditing(selected[0].id);
+          return;
+        }
+        if (selected.length > 0) {
+          if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+            event.preventDefault();
+            state.nudgeSentences(state.selection, event.key === 'ArrowUp' ? -1 : 1);
+            return;
+          }
+          if (!event.altKey && (key === 'b' || key === 'i' || key === 'u')) {
+            event.preventDefault();
+            state.toggleSentencesFlag(
+              state.selection,
+              key === 'b' ? 'bold' : key === 'i' ? 'italic' : 'underline',
+            );
+            return;
+          }
+          if (event.key === '+' || event.key === '=' || event.key === '-') {
+            event.preventDefault();
+            const current = selected[0].fontSize;
+            const bigger = event.key !== '-';
+            const next = bigger
+              ? FONT_SIZES.find((size) => size > current) ?? current
+              : [...FONT_SIZES].reverse().find((size) => size < current) ?? current;
+            state.setSentencesFontSize(state.selection, next);
+            return;
+          }
         }
         return;
       }

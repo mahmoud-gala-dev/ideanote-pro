@@ -238,7 +238,22 @@ export function buildDemoData(now = nowIso()): DemoBundle {
       note: 'دي الملاحظة: بتظهر في التلميح ولما تفتح الجملة.',
     },
     {
-      content: 'Ctrl+K بحث فوري في الجمل والمشاريع والمقتطفات، وCtrl+Z تراجع عن أي خطوة.',
+      content: 'دبل كليك على أي مكان فاضي في المساحة يضيف جملة جديدة هناك، والكليك العادي بيشيل التحديد بس.',
+      type: 'task',
+      color: TYPE_COLORS.task,
+    },
+    {
+      content: 'أداة اليد (زرار اليد فوق أو حرف H) بتخليك تسحب المساحة للتنقل، ومسافة + سحب بتنقلك مؤقتًا.',
+      type: 'note',
+      color: TYPE_COLORS.note,
+    },
+    {
+      content: 'اختصارات سريعة: B وI وU للتنسيق، + و- لحجم الخط، 1 و2 و3 للعرض، Alt+فوق/تحت لتحريك الجملة، F2 للتعديل.',
+      type: 'task',
+      color: TYPE_COLORS.task,
+    },
+    {
+      content: 'Ctrl+F بحث فوري في الجمل والمشاريع والمقتطفات، وCtrl+Z تراجع عن أي خطوة.',
       type: 'task',
       color: TYPE_COLORS.task,
     },

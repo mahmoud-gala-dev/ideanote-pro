@@ -10,6 +10,7 @@ import {
   CopyPlus,
   FileText,
   Focus,
+  Hand,
   Italic,
   Layers,
   Minus,
@@ -35,9 +36,21 @@ interface Props {
   onGroup: () => void;
   onNewSentence: () => void;
   onArticle: () => void;
+  panMode: boolean;
+  onTogglePan: () => void;
 }
 
-export function EditorToolbar({ selected, layout, onLayout, onSplit, onGroup, onNewSentence, onArticle }: Props) {
+export function EditorToolbar({
+  selected,
+  layout,
+  onLayout,
+  onSplit,
+  onGroup,
+  onNewSentence,
+  onArticle,
+  panMode,
+  onTogglePan,
+}: Props) {
   const undo = useApp((s) => s.undo);
   const redo = useApp((s) => s.redo);
   const canUndo = useApp((s) => s.past.length > 0);
@@ -302,6 +315,16 @@ export function EditorToolbar({ selected, layout, onLayout, onSplit, onGroup, on
           <Maximize size={15} />
         </button>
       </div>
+      <div className="tool-sep" />
+      <button
+        type="button"
+        className={`icon-btn${panMode ? ' active' : ''}`}
+        onClick={onTogglePan}
+        title="اليد — اسحب المساحة للتنقل (H)، أو اضغط مسافة واسحب"
+        aria-pressed={panMode}
+      >
+        <Hand size={15} />
+      </button>
       <div className="tool-sep" />
       <button
         type="button"

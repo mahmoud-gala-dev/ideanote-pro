@@ -54,6 +54,8 @@ interface StoreState extends AppData {
   shortcutsOpen: boolean;
   mergeDraft: string[] | null;
   focusMode: boolean;
+  /** Hand tool: dragging the editor surface pans it instead of selecting text or tiles. */
+  panMode: boolean;
   multiTabOthers: number;
   multiTabDismissed: boolean;
 
@@ -65,6 +67,10 @@ interface StoreState extends AppData {
   applyRemoteData: (data: AppData) => void;
   setFocusMode: (on: boolean) => void;
   toggleFocusMode: () => void;
+  setPanMode: (on: boolean) => void;
+  togglePanMode: () => void;
+  /** Moves the given sentences one step up or down inside their own group. */
+  nudgeSentences: (ids: string[], direction: -1 | 1) => void;
 
   setRoute: (route: Route) => void;
   setQuery: (query: string) => void;
@@ -260,6 +266,7 @@ export const useApp = create<StoreState>()((set, get) => {
     panelOpen: true,
     panelTab: 'merge',
     focusMode: false,
+    panMode: false,
     multiTabOthers: 0,
     multiTabDismissed: false,
     editingId: null,
@@ -278,6 +285,39 @@ export const useApp = create<StoreState>()((set, get) => {
     dismissToast: () => set({ toast: null }),
     setFocusMode: (on) => set({ focusMode: on, editingId: on ? null : get().editingId }),
     toggleFocusMode: () => set({ focusMode: !get().focusMode, editingId: null }),
+    setPanMode: (on) => set({ panMode: on, editingId: null }),
+    togglePanMode: () => {
+      const on = !get().panMode;
+      set({ panMode: on, editingId: null, selection: on ? [] : get().selection });
+      if (on) get().showToast('أداة اليد شغالة — اسحب المساحة للتنقل، وH للخروج منها', 'info');
+    },
+    nudgeSentences: (ids, direction) => {
+      const state = get();
+      if (ids.length === 0) return;
+      const first = state.sentences.find((s) => ids.includes(s.id) && !s.deletedAt);
+      if (!first) return;
+      const projectId = first.projectId;
+      const live = liveSentences(state.sentences.filter((s) => s.projectId === projectId));
+      const order = live.map((s) => s.id);
+      const picked = new Set(ids);
+      const groupOf = new Map(live.map((s) => [s.id, s.groupId] as const));
+      const indexes = direction === -1 ? order.map((_, index) => index) : order.map((_, index) => index).reverse();
+      let moved = false;
+      for (const index of indexes) {
+        const id = order[index];
+        if (!picked.has(id)) continue;
+        const target = index + direction;
+        if (target < 0 || target >= order.length) continue;
+        const neighbor = order[target];
+        if (picked.has(neighbor)) continue;
+        if (groupOf.get(id) !== groupOf.get(neighbor)) continue;
+        order[index] = neighbor;
+        order[target] = id;
+        moved = true;
+      }
+      if (!moved) return;
+      get().moveSentences(projectId, order);
+    },
     setMultiTabOthers: (count) => set({ multiTabOthers: count }),
     dismissMultiTabNotice: () => set({ multiTabDismissed: true }),
     applyRemoteData: (data) =>

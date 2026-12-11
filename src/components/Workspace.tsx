@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { useDndMonitor, useDraggable, useDroppable } from '@dnd-kit/core';
 import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -85,6 +85,8 @@ export function Workspace({ project }: { project: Project }) {
   const moveBlock = useApp((s) => s.moveBlock);
   const toggleFocusMode = useApp((s) => s.toggleFocusMode);
   const focusMode = useApp((s) => s.focusMode);
+  const panMode = useApp((s) => s.panMode);
+  const togglePanMode = useApp((s) => s.togglePanMode);
   const setProjectLayout = useApp((s) => s.setProjectLayout);
   const selectAll = useApp((s) => s.selectAll);
   const clearSelection = useApp((s) => s.clearSelection);
@@ -116,7 +118,12 @@ export function Workspace({ project }: { project: Project }) {
     const tab = useApp.getState().ui.tabs[project.id];
     const node = surfaceRef.current;
     if (node && tab) node.scrollTop = tab.scrollTop;
-  }, [project.id]);
+    if (node && project.layout === 'free') {
+      // The canvas is LTR inside an RTL scroller, so its origin sits at the far end: start there
+      // instead of leaving the tiles off-screen to the left.
+      node.scrollLeft = -(node.scrollWidth - node.clientWidth);
+    }
+  }, [project.id, project.layout]);
 
   useEffect(() => {
     if (project.layout !== 'free') return;
@@ -181,6 +188,68 @@ export function Workspace({ project }: { project: Project }) {
       setEditing(id);
       setSelection([id]);
     }
+  };
+
+  // Hand tool: drag the surface to pan. Space (held) and the middle mouse button pan too.
+  const [panning, setPanning] = useState(false);
+  const [spacePan, setSpacePan] = useState(false);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.code !== 'Space') return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName.toLowerCase();
+      const typing = !!target && (target.isContentEditable || tag === 'input' || tag === 'textarea' || tag === 'select');
+      if (typing || useApp.getState().editingId) return;
+      if (event.type === 'keydown') event.preventDefault();
+      setSpacePan(event.type === 'keydown');
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKey);
+    };
+  }, []);
+
+  const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const node = surfaceRef.current;
+    if (!node) return;
+    event.preventDefault();
+    const origin = { x: event.clientX, y: event.clientY, left: node.scrollLeft, top: node.scrollTop };
+    setPanning(true);
+    const onMove = (move: PointerEvent) => {
+      node.scrollLeft = origin.left - (move.clientX - origin.x);
+      node.scrollTop = origin.top - (move.clientY - origin.y);
+    };
+    const onUp = () => {
+      setPanning(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const createAtPointer = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (project.layout !== 'free') {
+      newSentenceAtEnd();
+      return;
+    }
+    // Measure against the canvas itself: its rect already accounts for scrolling in RTL.
+    const canvas = surfaceRef.current?.querySelector('.free-layout');
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const id = addSentence(project.id, {});
+    if (!id) return;
+    setFreePositions(project.id, {
+      [id]: {
+        x: Math.max(0, event.clientX - rect.left - 60),
+        y: Math.max(0, event.clientY - rect.top - 20),
+      },
+    });
+    setSelection([id]);
+    setEditing(id);
   };
 
   const startEdit = (id: string) => {
@@ -602,23 +671,31 @@ export function Workspace({ project }: { project: Project }) {
           }}
           onNewSentence={() => newSentence(null)}
           onArticle={() => setArticleOpen(true)}
+          panMode={panMode}
+          onTogglePan={togglePanMode}
         />
         <div
-          className="editor-surface"
+          className={`editor-surface${panMode ? ' pan-mode' : ''}${panning ? ' panning' : ''}${spacePan ? ' pan-ready' : ''}`}
           ref={surfaceRef}
           onScroll={handleScroll}
+          onPointerDown={(event) => {
+            if (event.button === 1 || panMode || spacePan) startPan(event);
+          }}
           onContextMenu={(event) => {
             if ((event.target as HTMLElement).closest('.tile, .group-box')) return;
             event.preventDefault();
             emptyMenu(event);
           }}
           onClick={(event) => {
+            if (panMode || spacePan) return;
             if ((event.target as HTMLElement).closest('.tile, .group-box, .new-block-zone, .editor-toolbar')) return;
-            if (event.shiftKey || event.metaKey || event.ctrlKey) {
-              clearSelection();
-              return;
-            }
-            newSentenceAtEnd();
+            // A single click on empty space only clears the selection; adding is a double click.
+            clearSelection();
+          }}
+          onDoubleClick={(event) => {
+            if (panMode || spacePan) return;
+            if ((event.target as HTMLElement).closest('.tile, .group-box, .new-block-zone, .editor-toolbar')) return;
+            createAtPointer(event);
           }}
         >
           {sentences.length === 0 ? (
@@ -762,8 +839,17 @@ function FreeCanvas({
   renderTile: (sentence: Sentence, props: TileInjectedProps) => ReactNode;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: 'editor-surface', data: { type: 'editor' } });
+  // Keep some empty canvas around the tiles: room to spread ideas out, and something for the
+  // hand tool to move over.
+  const width = Math.max(1200, ...sentences.map((sentence) => (sentence.freeX ?? 0) + 620));
+  const height = Math.max(900, ...sentences.map((sentence) => (sentence.freeY ?? 0) + 420));
   return (
-    <div className={`free-layout${isOver ? ' dnd-over' : ''}`} ref={setNodeRef} dir="ltr">
+    <div
+      className={`free-layout${isOver ? ' dnd-over' : ''}`}
+      ref={setNodeRef}
+      dir="ltr"
+      style={{ width: `max(100%, ${width}px)`, minHeight: `max(100%, ${height}px)` }}
+    >
       {sentences.map((sentence) => (
         <FreeSentence key={sentence.id} id={sentence.id} x={sentence.freeX ?? 0} y={sentence.freeY ?? 0}>
           {(props) => renderTile(sentence, props)}
