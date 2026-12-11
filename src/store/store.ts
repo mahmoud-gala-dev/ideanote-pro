@@ -17,6 +17,7 @@ import type {
 } from '../types';
 import { DATA_VERSION, emptyData } from '../lib/storage';
 import { newId, nowIso } from '../lib/id';
+import { DEMO_FREE_PROJECT_ID, DEMO_MAIN_PROJECT_ID, buildDemoData, isDemoId, stripDemo } from '../lib/demo';
 import { liveSentences, mergeSentenceText, snippetExcerpt } from '../lib/text';
 
 interface DataSlice {
@@ -146,6 +147,10 @@ interface StoreState extends AppData {
   replaceAllData: (data: AppData) => void;
   mergeData: (data: AppData) => void;
   resetAll: () => void;
+  /** Adds the demo project (or refreshes it if it is already there) and opens its tabs. */
+  loadDemo: () => void;
+  /** Removes every demo row and closes its tabs. */
+  removeDemo: () => void;
 }
 
 const HISTORY_LIMIT = 40;
@@ -1058,6 +1063,60 @@ export const useApp = create<StoreState>()((set, get) => {
         };
       });
     },
+    loadDemo: () => {
+      const demo = buildDemoData();
+      apply('المشروع التجريبي', 'إضافة المثال الكامل', (data) => {
+        const base = stripDemo(data);
+        return {
+          projects: [...demo.projects, ...base.projects],
+          sentences: [...base.sentences, ...demo.sentences],
+          groups: [...base.groups, ...demo.groups],
+          snippets: [...demo.snippets, ...base.snippets],
+          categories: [...base.categories, ...demo.categories],
+          types: [...base.types, ...demo.types],
+        };
+      });
+      const state = get();
+      set({
+        ui: {
+          openProjectIds: [
+            ...state.ui.openProjectIds.filter((id) => !isDemoId(id)),
+            DEMO_MAIN_PROJECT_ID,
+            DEMO_FREE_PROJECT_ID,
+          ],
+          activeProjectId: DEMO_MAIN_PROJECT_ID,
+          tabs: {
+            ...state.ui.tabs,
+            [DEMO_MAIN_PROJECT_ID]: { scrollTop: 0, selection: [] },
+            [DEMO_FREE_PROJECT_ID]: { scrollTop: 0, selection: [] },
+          },
+        },
+        route: { name: 'project', projectId: DEMO_MAIN_PROJECT_ID },
+        selection: [],
+        editingId: null,
+        dataVersion: state.dataVersion + 1,
+      });
+      get().showToast('المشروع التجريبي جاهز — بيتحذف من الإعدادات في أي وقت', 'ok');
+    },
+    removeDemo: () => {
+      apply('حذف المشروع التجريبي', '', (data) => stripDemo(data));
+      const state = get();
+      const openProjectIds = state.ui.openProjectIds.filter((id) => !isDemoId(id));
+      const tabs = { ...state.ui.tabs };
+      for (const id of Object.keys(tabs)) {
+        if (isDemoId(id)) delete tabs[id];
+      }
+      const activeProjectId = openProjectIds[openProjectIds.length - 1] ?? null;
+      set({
+        ui: { openProjectIds, activeProjectId, tabs },
+        route: activeProjectId ? { name: 'project', projectId: activeProjectId } : { name: 'home' },
+        selection: activeProjectId ? tabs[activeProjectId]?.selection ?? [] : [],
+        editingId: null,
+        dataVersion: state.dataVersion + 1,
+      });
+      get().showToast('اتحذف المشروع التجريبي — تقدر ترجّعه من الإعدادات', 'ok');
+    },
+
     resetAll: () => {
       const state = get();
       const fresh = emptyData();

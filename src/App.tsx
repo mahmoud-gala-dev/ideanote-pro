@@ -32,6 +32,7 @@ import { CategoryModal } from './components/CategoryModal';
 import { ToastStack } from './components/Toast';
 import { flushPersistence } from './lib/persist';
 import { startTabPresence } from './lib/tabs';
+import { isDemoId } from './lib/demo';
 import { Minimize2, X } from 'lucide-react';
 import { buildPlainText, downloadTextFile, safeFilename } from './lib/exporters';
 
@@ -50,6 +51,21 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => startTabPresence(setMultiTabOthers), [setMultiTabOthers]);
+
+  // The demo shows up once in a browser that has never had it, then stays a normal project the
+  // user owns: edit it, delete it, or bring it back from Settings.
+  useEffect(() => {
+    const key = 'ideanote-pro:demo-seeded';
+    try {
+      if (window.localStorage.getItem(key)) return;
+      window.localStorage.setItem(key, '1');
+    } catch {
+      return;
+    }
+    const state = useApp.getState();
+    if (state.projects.some((project) => isDemoId(project.id))) return;
+    state.loadDemo();
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;

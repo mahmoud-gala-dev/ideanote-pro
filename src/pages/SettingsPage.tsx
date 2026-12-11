@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Database, Keyboard, Palette, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
+import { Database, FolderKanban, Keyboard, Palette, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import { useApp } from '../store/store';
 import { useStats } from '../store/selectors';
 import { SENTENCE_COLORS, colorTokens } from '../lib/palette';
 import { buildBackupFile, downloadTextFile } from '../lib/exporters';
 import { ConfirmDialog } from '../components/Modal';
 import { emptyData } from '../lib/storage';
+import { DEMO_MAIN_PROJECT_ID, demoStatus } from '../lib/demo';
 import type { ColorKey } from '../types';
 
 export function SettingsPage() {
@@ -23,6 +24,11 @@ export function SettingsPage() {
   const setShortcutsOpen = useApp((s) => s.setShortcutsOpen);
   const resetAll = useApp((s) => s.resetAll);
   const showToast = useApp((s) => s.showToast);
+  const loadDemo = useApp((s) => s.loadDemo);
+  const removeDemo = useApp((s) => s.removeDemo);
+  const openProject = useApp((s) => s.openProject);
+  const projects = useApp((s) => s.projects);
+  const demo = useMemo(() => demoStatus({ projects, sentences, snippets }), [projects, sentences, snippets]);
   const stats = useStats();
 
   const [newTypeName, setNewTypeName] = useState('');
@@ -287,6 +293,65 @@ export function SettingsPage() {
             <RotateCcw size={13} /> مسح كل البيانات
           </button>
         </div>
+      </section>
+
+      <section className="card" style={{ gap: 12 }}>
+        <div className="card-title">
+          <Sparkles size={15} /> المشروع التجريبي
+        </div>
+        {demo.present ? (
+          <>
+            <p className="hint" style={{ margin: 0 }}>
+              المثال موجود دلوقتي: {demo.projects} مشروع، {demo.sentences} جملة، {demo.snippets} مقتطفات. هو جزء من بياناتك
+              عادي — تعدّل فيه براحتك، ولو بوظته تقدر ترجّعه من الأول.
+            </p>
+            <div className="row wrap">
+              <button type="button" className="btn accent" onClick={() => openProject(DEMO_MAIN_PROJECT_ID)}>
+                <FolderKanban size={14} /> افتح المشروع التجريبي
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  loadDemo();
+                }}
+              >
+                <RotateCcw size={13} /> إرجاع المثال لحالته الأصلية
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                onClick={() => {
+                  removeDemo();
+                }}
+              >
+                <Trash2 size={13} /> حذف المشروع التجريبي
+              </button>
+            </div>
+            <p className="hint" style={{ margin: 0 }}>
+              الحذف بيشيل المشروع ومجموعاته ومقتطفاته بس، ومش بيلمس أي مشروع من مشاريعك. وترجع أي حاجة بـCtrl+Z طول ما
+              الصفحة مفتوحة.
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="hint" style={{ margin: 0 }}>
+              مثال كامل جوه التطبيق: ترتيب بالسحب، مجموعات ومجموعة مطوية، ألوان وأنواع، تنسيق نص، ملاحظات، مفضلة، جملة في
+              سلة المحذوفات، ومقتطفات جاهزة — عشان تشوف شكل الشغل قبل ما تبدأ.
+            </p>
+            <div className="row wrap">
+              <button
+                type="button"
+                className="btn accent"
+                onClick={() => {
+                  loadDemo();
+                }}
+              >
+                <Plus size={14} /> إضافة المشروع التجريبي
+              </button>
+            </div>
+          </>
+        )}
       </section>
 
       <section className="card" style={{ gap: 8 }}>
