@@ -5,6 +5,7 @@ const SHORTCUTS: { keys: string; label: string }[] = [
   { keys: 'Ctrl + N', label: 'جملة جديدة' },
   { keys: 'Ctrl + A', label: 'تحديد كل الجمل' },
   { keys: 'Ctrl + D', label: 'تكرار الجمل المحددة' },
+  { keys: 'Ctrl + سحب الجملة', label: 'نسخة من الجملة في المكان الجديد (الأصل يفضل مكانه)' },
   { keys: 'Ctrl + Z', label: 'تراجع' },
   { keys: 'Ctrl + Y / Ctrl + Shift + Z', label: 'إعادة' },
   { keys: 'Ctrl + F', label: 'بحث شامل' },

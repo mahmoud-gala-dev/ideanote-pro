@@ -65,6 +65,7 @@ export function Workspace({ project }: { project: Project }) {
   const updateSentence = useApp((s) => s.updateSentence);
   const deleteSentences = useApp((s) => s.deleteSentences);
   const duplicateSentences = useApp((s) => s.duplicateSentences);
+  const duplicateSentencesAt = useApp((s) => s.duplicateSentencesAt);
   const toggleFlag = useApp((s) => s.toggleSentencesFlag);
   const setType = useApp((s) => s.setSentencesType);
   const setColor = useApp((s) => s.setSentencesColorOverride);
@@ -135,12 +136,15 @@ export function Workspace({ project }: { project: Project }) {
   }, [project.layout, project.id, sentences, setFreePositions]);
 
   useEffect(() => {
+    // Ctrl (or Cmd, or Alt) while dragging drops a copy and leaves the original where it was.
+    const copying = (event: { altKey: boolean; ctrlKey: boolean; metaKey: boolean }) =>
+      event.altKey || event.ctrlKey || event.metaKey;
     const onMove = (event: PointerEvent) => {
       pointerRef.current = { x: event.clientX, y: event.clientY };
-      copyModifierRef.current = event.altKey;
+      copyModifierRef.current = copying(event);
     };
     const onKey = (event: KeyboardEvent) => {
-      copyModifierRef.current = event.altKey;
+      copyModifierRef.current = copying(event);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('keydown', onKey);
@@ -381,7 +385,12 @@ export function Workspace({ project }: { project: Project }) {
     onDragMove(event) {
       const over = event.over;
       const overData = over?.data.current as { type?: string } | undefined;
-      if (!over || overData?.type !== 'sentence' || String(event.active.id) === String(over.id)) {
+      if (
+        !over ||
+        overData?.type !== 'sentence' ||
+        String(event.active.id) === String(over.id) ||
+        copyModifierRef.current
+      ) {
         setMergeTargetId(null);
         return;
       }
@@ -439,6 +448,19 @@ export function Workspace({ project }: { project: Project }) {
       if (activeData.type !== 'sentence' || !activeData.sentenceId) return;
       const moved = sentenceById.get(activeData.sentenceId);
       if (!moved) return;
+      // Ctrl (or Cmd / Alt) held at the drop: copy instead of move, the original stays put.
+      const copying = copyModifierRef.current;
+      const copyIds = selection.includes(moved.id) && selection.length > 1 ? selection : [moved.id];
+      const copyHere = (options: Parameters<typeof duplicateSentencesAt>[1] = {}) => {
+        const created = duplicateSentencesAt(copyIds, options);
+        if (created.length === 0) return false;
+        setSelection(created);
+        showToast(
+          created.length === 1 ? 'اتعملت نسخة من الجملة — Ctrl+Z للتراجع' : `اتعملت نسخة من ${created.length} جمل — Ctrl+Z للتراجع`,
+          'ok',
+        );
+        return true;
+      };
 
       if (overData?.type === 'project' && overData.projectId) {
         const targetId = overData.projectId;
@@ -456,16 +478,21 @@ export function Workspace({ project }: { project: Project }) {
       }
 
       if (project.layout === 'free') {
-        setFreePositions(project.id, {
-          [moved.id]: {
-            x: Math.max(0, (moved.freeX ?? 0) + event.delta.x),
-            y: Math.max(0, (moved.freeY ?? 0) + event.delta.y),
-          },
-        });
+        const x = Math.max(0, (moved.freeX ?? 0) + event.delta.x);
+        const y = Math.max(0, (moved.freeY ?? 0) + event.delta.y);
+        if (copying) {
+          copyHere({ position: { x, y } });
+          return;
+        }
+        setFreePositions(project.id, { [moved.id]: { x, y } });
         return;
       }
 
       if (overData?.type === 'new-block') {
+        if (copying) {
+          copyHere({ groupId: null });
+          return;
+        }
         const id = createGroup(project.id, [moved.id]);
         if (id) showToast('كتلة جديدة — سمّها من رأس الكتلة', 'ok');
         return;
@@ -476,12 +503,21 @@ export function Workspace({ project }: { project: Project }) {
         String(event.over.id) !== moved.id &&
         isMergeDrop(pointerRef.current, event.over.rect)
       ) {
+        if (copying) {
+          const target = sentenceById.get(String(event.over.id));
+          copyHere({ index: orderedIds.indexOf(String(event.over.id)), groupId: target?.groupId ?? null });
+          return;
+        }
         mergeInto(String(event.over.id), [moved.id]);
         showToast('تم دمج الجملة — Ctrl+Z للتراجع', 'ok');
         return;
       }
       if (!event.over || event.active.id === event.over.id) return;
       if (overData?.type === 'group' && overData.groupId && overData.groupId !== moved.groupId) {
+        if (copying) {
+          copyHere({ groupId: overData.groupId });
+          return;
+        }
         addToGroup(overData.groupId, [moved.id]);
         return;
       }
@@ -489,6 +525,11 @@ export function Workspace({ project }: { project: Project }) {
       const from = orderedIds.indexOf(moved.id);
       const to = orderedIds.indexOf(String(event.over.id));
       if (from < 0 || to < 0) return;
+      if (copying) {
+        const target = sentenceById.get(String(event.over.id));
+        copyHere({ index: to, groupId: target?.groupId ?? null });
+        return;
+      }
       const next = arrayMove(orderedIds, from, to);
       const previous = sentenceById.get(next[to - 1]);
       const following = sentenceById.get(next[to + 1]);

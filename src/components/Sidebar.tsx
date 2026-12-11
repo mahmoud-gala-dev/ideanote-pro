@@ -70,7 +70,7 @@ function ProjectRow({
       }}
       title={
         dropReady
-          ? `أفلت الجملة في «${project.name}» — Alt للإفلات كنسخة`
+          ? `أفلت الجملة في «${project.name}» — Ctrl أو Alt للإفلات كنسخة`
           : `${project.name} — ${count} جملة`
       }
     >

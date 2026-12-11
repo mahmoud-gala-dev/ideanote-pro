@@ -124,7 +124,7 @@ export function SentenceTile({
         <button
           type="button"
           className="tile-handle"
-          aria-label="اسحب لإعادة الترتيب"
+          aria-label="اسحب لإعادة الترتيب — اضغط Ctrl وانت بتسحب لعمل نسخة"
           {...dragHandleProps}
           onMouseDown={(event) => {
             event.stopPropagation();

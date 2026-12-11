@@ -96,6 +96,11 @@ interface StoreState extends AppData {
   restoreSentence: (id: string) => void;
   purgeSentence: (id: string) => void;
   duplicateSentences: (ids: string[]) => void;
+  /** Copies sentences inside their project: at an index, into a group, or at a free-layout spot. */
+  duplicateSentencesAt: (
+    ids: string[],
+    options?: { index?: number; groupId?: string | null; position?: { x: number; y: number } },
+  ) => string[];
   moveSentences: (projectId: string, orderedIds: string[], groupAssignment?: Record<string, string | null>) => void;
   /** Moves or copies sentences into another project, appended after its last sentence. */
   transferSentences: (targetProjectId: string, ids: string[], mode?: 'move' | 'copy') => number;
@@ -526,6 +531,33 @@ export const useApp = create<StoreState>()((set, get) => {
         projects: touchProject(data.projects, projectId),
       }), projectId);
       get().setSelection(copies.map((c) => c.id));
+    },
+    duplicateSentencesAt: (ids, options = {}) => {
+      const state = get();
+      const sources = liveSentences(state.sentences.filter((s) => ids.includes(s.id) && !s.deletedAt));
+      if (sources.length === 0) return [];
+      const projectId = sources[0].projectId;
+      const live = liveSentences(state.sentences.filter((s) => s.projectId === projectId));
+      const copies: Sentence[] = sources.map((source, offset) => ({
+        ...source,
+        id: newId('sen'),
+        groupId: options.groupId === undefined ? source.groupId : options.groupId,
+        freeX: options.position ? options.position.x + offset * 18 : source.freeX,
+        freeY: options.position ? options.position.y + offset * 18 : source.freeY,
+        createdAt: nowIso(),
+        updatedAt: nowIso(),
+      }));
+      const at = options.index === undefined ? live.length : Math.min(Math.max(0, options.index), live.length);
+      const ordered = [
+        ...live.slice(0, at).map((s) => s.id),
+        ...copies.map((c) => c.id),
+        ...live.slice(at).map((s) => s.id),
+      ];
+      apply('نسخ جمل', `${copies.length}`, (data) => ({
+        sentences: withOrder([...data.sentences, ...copies], projectId, ordered),
+        projects: touchProject(data.projects, projectId),
+      }), projectId);
+      return copies.map((c) => c.id);
     },
     moveSentences: (projectId, orderedIds, groupAssignment) => {
       const orderMap = new Map(orderedIds.map((id, index) => [id, index] as const));

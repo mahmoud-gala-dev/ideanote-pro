@@ -170,6 +170,12 @@ export function buildDemoData(now = nowIso()): DemoBundle {
       group: 'demo_grp_order',
     },
     {
+      content: 'واضغط Ctrl وانت بتسحب جملة: هتاخد نسخة منها في المكان الجديد، والأصل يفضل مكانه.',
+      type: 'task',
+      color: TYPE_COLORS.task,
+      group: 'demo_grp_order',
+    },
+    {
       content: 'المجموعة نفسها بتتحرك من عنوانها، وكل جملها بتتحرك مع بعض.',
       type: 'idea',
       color: TYPE_COLORS.idea,

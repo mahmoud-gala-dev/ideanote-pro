@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   DndContext,
   PointerSensor,
@@ -77,10 +77,27 @@ export default function App() {
 
   useKeyboardShortcuts();
 
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const dragOriginRef = useRef<'pointer' | 'other'>('other');
+
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => {
+      lastPointerRef.current = { x: event.clientX, y: event.clientY };
+    };
+    window.addEventListener('pointermove', onMove, true);
+    return () => window.removeEventListener('pointermove', onMove, true);
+  }, []);
+
   // The drop strip under the sentences wins whenever the pointer is inside it, otherwise the
   // nearest tile decides, which is what reordering needs.
   const collisionDetection: CollisionDetection = (args) => {
-    const underPointer = pointerWithin(args);
+    // At the drop, dnd-kit can hand over no pointer coordinates. Falling back to the dragged
+    // rect then would resolve the drop from where the drag started, so keep the last pointer
+    // position of a pointer drag and hit-test with that.
+    const point =
+      args.pointerCoordinates ??
+      (dragOriginRef.current === 'pointer' ? lastPointerRef.current : null);
+    const underPointer = point ? collisionsAtPoint(args, point) : pointerWithin(args);
     const dropStrip = underPointer.find((collision) => collision.id === 'new-block');
     if (dropStrip) return [dropStrip];
     // A sidebar project row wins over the nearest tile, so a sentence can leave the project.
@@ -89,6 +106,7 @@ export default function App() {
       return data?.type === 'project';
     });
     if (projectRow) return [projectRow];
+    if (underPointer.length > 0) return underPointer;
     return closestCenter(args);
   };
 
@@ -99,7 +117,16 @@ export default function App() {
 
   return (
     <ContextMenuProvider>
-      <DndContext sensors={sensors} collisionDetection={collisionDetection}>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={collisionDetection}
+        onDragStart={(event) => {
+          dragOriginRef.current =
+            typeof PointerEvent !== 'undefined' && event.activatorEvent instanceof PointerEvent
+              ? 'pointer'
+              : 'other';
+        }}
+      >
         <div className={`shell${focusMode ? ' focus-mode' : ''}`}>
           <Sidebar open={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
           <div className="main-col">
@@ -157,6 +184,20 @@ export default function App() {
       <ToastStack />
     </ContextMenuProvider>
   );
+}
+
+function collisionsAtPoint(
+  args: Parameters<CollisionDetection>[0],
+  point: { x: number; y: number },
+) {
+  const collisions: ReturnType<CollisionDetection> = [];
+  for (const container of args.droppableContainers) {
+    const rect = args.droppableRects.get(container.id);
+    if (!rect) continue;
+    if (point.x < rect.left || point.x > rect.right || point.y < rect.top || point.y > rect.bottom) continue;
+    collisions.push({ id: container.id, data: { droppableContainer: container, value: 0 } });
+  }
+  return collisions;
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
