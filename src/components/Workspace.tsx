@@ -838,14 +838,17 @@ function FreeCanvas({
   sentences: Sentence[];
   renderTile: (sentence: Sentence, props: TileInjectedProps) => ReactNode;
 }) {
-  const { setNodeRef, isOver } = useDroppable({ id: 'editor-surface', data: { type: 'editor' } });
+  // The whole canvas is one drop target, so it must not draw a frame while a sentence is
+  // dragged over it: the pointer is always "over" it, and a dashed outline around the entire
+  // board is pure noise. Free-canvas drops are positional, so there is nothing to announce.
+  const { setNodeRef } = useDroppable({ id: 'editor-surface', data: { type: 'editor' } });
   // Keep some empty canvas around the tiles: room to spread ideas out, and something for the
   // hand tool to move over.
   const width = Math.max(1200, ...sentences.map((sentence) => (sentence.freeX ?? 0) + 620));
   const height = Math.max(900, ...sentences.map((sentence) => (sentence.freeY ?? 0) + 420));
   return (
     <div
-      className={`free-layout${isOver ? ' dnd-over' : ''}`}
+      className="free-layout"
       ref={setNodeRef}
       dir="ltr"
       style={{ width: `max(100%, ${width}px)`, minHeight: `max(100%, ${height}px)` }}
@@ -887,7 +890,7 @@ function GroupBox({
   useEffect(() => setName(group.name), [group.name]);
   return (
     <div
-      className={`group-box${isOver ? " dnd-over block-over" : ""}`}
+      className={`group-box${isOver ? ' block-over' : ''}`}
       ref={setNodeRef}
       style={{ '--group-color': tokens.solid } as CSSProperties}
       onContextMenu={(event) => {
