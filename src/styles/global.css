@@ -1830,11 +1830,26 @@ select:focus {
 }
 
 .focus-mode .tile-badge,
-.focus-mode .tile-handle,
 .focus-mode .tile-note,
-.focus-mode .group-head,
-.focus-mode .new-block-zone {
+.focus-mode .group-head {
   display: none !important;
+}
+
+/* Keep sentence drag activators available without adding editor chrome. */
+.focus-mode .tile-handle {
+  touch-action: none;
+  opacity: 0.45;
+}
+
+.focus-mode .tile:hover .tile-handle,
+.focus-mode .tile.selected .tile-handle,
+.focus-mode .tile-handle:focus-visible {
+  opacity: 0.85;
+}
+
+/* dnd-kit measures drop targets at drag start. Hide this strip without removing its box. */
+.focus-mode .new-block-zone:not(.visible) {
+  visibility: hidden;
 }
 
 .focus-mode .group-box {
