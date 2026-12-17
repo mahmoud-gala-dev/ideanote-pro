@@ -14,6 +14,11 @@
     />
     <script type="module" crossorigin src="/ideanote-pro/assets/index-DJ4oGpre.js"></script>
     <link rel="stylesheet" crossorigin href="/ideanote-pro/assets/index-DMcbm6FA.css">
+    <style>
+      /* Free-canvas drag: no dashed frame around the board, no floating grip chip while moving. */
+      .dnd-over { outline: none !important; }
+      .focus-mode .tile.dragging .tile-handle { opacity: 0 !important; }
+    </style>
   </head>
   <body>
     <div id="root"></div>
