@@ -1615,10 +1615,6 @@ select:focus {
   background: var(--border-soft);
   margin: 4px 0;
 }
-.dnd-over {
-  outline: 2px dashed var(--accent);
-  outline-offset: 4px;
-}
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1845,6 +1841,12 @@ select:focus {
 .focus-mode .tile.selected .tile-handle,
 .focus-mode .tile-handle:focus-visible {
   opacity: 0.85;
+}
+
+/* While a sentence is being moved there is nothing left to grab: hide its grip so the sentence
+   moves as text instead of dragging a floating handle chip along with it. */
+.focus-mode .tile.dragging .tile-handle {
+  opacity: 0;
 }
 
 /* dnd-kit measures drop targets at drag start. Hide this strip without removing its box. */
