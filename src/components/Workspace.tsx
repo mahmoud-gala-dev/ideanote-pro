@@ -979,6 +979,7 @@ export function Workspace({ project }: { project: Project }) {
           panned={pan.x !== 0 || pan.y !== 0}
           onRecenter={() => setPan({ x: 0, y: 0 })}
           onCapture={() => setCaptureOpen(true)}
+          floating={focusMode}
         />
         <div
           className={`editor-surface${panMode ? ' pan-mode' : ''}${panning ? ' panning' : ''}${spacePan ? ' pan-ready' : ''}${linkMode || linkFrom ? ' link-mode' : ''}`}

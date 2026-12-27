@@ -1756,6 +1756,69 @@ select:focus {
 }
 
 /* ---------- focus mode: the writing only ---------- */
+/* The toolbar leaves the flow in focus mode and floats over the canvas instead, so every control
+   stays one reach away without a permanent strip eating the writing space. It slides in when the
+   pointer moves or a shortcut is pressed, and slides away again when the user stops reaching. */
+.editor-toolbar.focus-toolbar {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  right: auto;
+  transform: translate(-50%, 0);
+  z-index: 80;
+  width: max-content;
+  /* Leave the exit chip its corner on every width. */
+  max-width: min(max(280px, calc(100vw - 340px)), 1420px);
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
+  opacity: 1;
+  visibility: visible;
+  transition: transform 200ms ease, opacity 200ms ease, visibility 0s linear 0s;
+}
+
+.focus-toolbar .icon-btn {
+  width: 29px;
+  height: 29px;
+}
+
+.focus-toolbar .tool-sep {
+  margin: 0 2px;
+}
+
+.editor-toolbar.focus-toolbar.is-hidden {
+  transform: translate(-50%, calc(-100% - 18px));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 200ms ease, opacity 200ms ease, visibility 0s linear 200ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-toolbar.focus-toolbar,
+  .editor-toolbar.focus-toolbar.is-hidden {
+    transition: none;
+  }
+}
+
+/* A phone has no corner to spare: the exit chip drops to the bottom edge. */
+@media (max-width: 720px) {
+  .focus-exit {
+    inset-block-start: auto;
+    inset-block-end: 14px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+}
+
 .focus-exit {
   position: fixed;
   inset-block-start: 12px;
@@ -1800,7 +1863,7 @@ select:focus {
 }
 
 .focus-mode .editor-surface {
-  padding: 6vh 24px 12vh;
+  padding: max(6vh, 66px) 24px 12vh;
 }
 
 .focus-mode .flow-layout,

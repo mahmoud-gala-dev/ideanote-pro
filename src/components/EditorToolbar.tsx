@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlignCenter,
   LayoutGrid,
@@ -20,6 +21,7 @@ import {
   Plus,
   Redo2,
   Scissors,
+  Search,
   Star,
   Strikethrough,
   Trash2,
@@ -46,6 +48,8 @@ interface Props {
   panned: boolean;
   onRecenter: () => void;
   onCapture: () => void;
+  /** Focus mode floats this same toolbar over the canvas and lets it slide away when idle. */
+  floating?: boolean;
 }
 
 export function EditorToolbar({
@@ -63,6 +67,7 @@ export function EditorToolbar({
   panned,
   onRecenter,
   onCapture,
+  floating = false,
 }: Props) {
   const undo = useApp((s) => s.undo);
   const redo = useApp((s) => s.redo);
@@ -82,12 +87,80 @@ export function EditorToolbar({
   const showToast = useApp((s) => s.showToast);
   const selectAll = useApp((s) => s.selectAll);
   const clearSelection = useApp((s) => s.clearSelection);
+  const setSearchOpen = useApp((s) => s.setSearchOpen);
 
   const [colorOpen, setColorOpen] = useState(false);
   const colorRef = useRef<HTMLDivElement | null>(null);
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const [barVisible, setBarVisible] = useState(true);
+  const hideTimer = useRef<number | null>(null);
+  const hoveringRef = useRef(false);
+  const menuOpenRef = useRef(false);
+  menuOpenRef.current = colorOpen;
   const ids = selected.map((s) => s.id);
   const first = selected[0];
   const disabled = selected.length === 0;
+
+  // In focus mode this is the only control strip left, so it floats over the canvas and keeps
+  // itself out of the way: it slides in when the pointer or a shortcut shows up, and slides away
+  // again once the user stops reaching for it. Typing letters never pulls it in.
+  useEffect(() => {
+    if (!floating) {
+      setBarVisible(true);
+      if (hideTimer.current !== null) {
+        window.clearTimeout(hideTimer.current);
+        hideTimer.current = null;
+      }
+      return;
+    }
+    const hideAfter = 2600;
+    const scheduleHide = () => {
+      if (hideTimer.current !== null) window.clearTimeout(hideTimer.current);
+      hideTimer.current = window.setTimeout(() => {
+        const focusInside = barRef.current ? barRef.current.contains(document.activeElement) : false;
+        if (hoveringRef.current || menuOpenRef.current || focusInside) {
+          scheduleHide();
+          return;
+        }
+        setBarVisible(false);
+      }, hideAfter);
+    };
+    const reveal = () => {
+      // A sentence being dragged owns the pointer: the bar would sit on top of the drop.
+      if (document.querySelector('.tile.dragging, .group-box.dragging')) return;
+      setBarVisible(true);
+      scheduleHide();
+    };
+    const onPointerMove = () => reveal();
+    const onTouchStart = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      if (touch && touch.clientY <= 96) reveal();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') return;
+      const target = event.target;
+      const typing =
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      const shortcut = event.ctrlKey || event.metaKey || event.altKey || /^F\d{1,2}$/.test(event.key);
+      if (typing && !shortcut) return;
+      reveal();
+    };
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    setBarVisible(true);
+    scheduleHide();
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('keydown', onKeyDown);
+      if (hideTimer.current !== null) {
+        window.clearTimeout(hideTimer.current);
+        hideTimer.current = null;
+      }
+    };
+  }, [floating]);
 
   useEffect(() => {
     if (!colorOpen) return;
@@ -108,8 +181,25 @@ export function EditorToolbar({
     fn();
   };
 
-  return (
-    <div className="editor-toolbar" role="toolbar" aria-label="تنسيق الجمل">
+  const bar = (
+    <div
+      ref={barRef}
+      className={`editor-toolbar${floating ? ' focus-toolbar' : ''}${floating && !barVisible ? ' is-hidden' : ''}`}
+      role="toolbar"
+      aria-label="تنسيق الجمل"
+      aria-hidden={floating && !barVisible ? true : undefined}
+      onPointerEnter={() => {
+        hoveringRef.current = true;
+      }}
+      onPointerLeave={() => {
+        hoveringRef.current = false;
+      }}
+    >
+      {floating ? (
+        <button type="button" className="icon-btn" onClick={() => setSearchOpen(true)} title="بحث (F)">
+          <Search size={15} />
+        </button>
+      ) : null}
       <div className="tool-group">
         <button type="button" className="icon-btn" onClick={undo} disabled={!canUndo} title="تراجع (Ctrl+Z)">
           <Undo2 size={16} />
@@ -391,4 +481,5 @@ export function EditorToolbar({
       ) : null}
     </div>
   );
+  return floating ? createPortal(bar, document.body) : bar;
 }
