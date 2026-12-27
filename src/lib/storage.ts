@@ -1,8 +1,17 @@
-import type { AppData, ColorKey, Sentence, SentenceGroup, SentenceType, Settings, Snippet } from '../types';
+import type {
+  AppData,
+  ColorKey,
+  Sentence,
+  SentenceGroup,
+  SentenceLink,
+  SentenceType,
+  Settings,
+  Snippet,
+} from '../types';
 import { isColorKey } from './palette';
 import { newId, nowIso } from './id';
 
-export const DATA_VERSION = 3;
+export const DATA_VERSION = 4;
 export const STORAGE_KEY = 'ideanote-pro:data';
 
 export const defaultSettings: Settings = {
@@ -28,6 +37,7 @@ export function emptyData(): AppData {
     categories: [],
     groups: [],
     types: defaultTypes(),
+    links: [],
     revisions: [],
     settings: { ...defaultSettings },
     ui: { openProjectIds: [], activeProjectId: null, tabs: {} },
@@ -219,6 +229,28 @@ export function sanitizeData(raw: unknown): AppData {
     })
     .filter((s): s is Snippet => s !== null);
 
+  // Arrows between sentences: dropped when either end is missing, so a damaged file can never
+  // leave a line pointing at nothing.
+  const sentenceIds = new Set(sentences.map((s) => s.id));
+  const linkPairs = new Set<string>();
+  const links = arr(source.links)
+    .map((item) => {
+      const row = (item ?? {}) as Record<string, unknown>;
+      const id = str(row.id);
+      const fromId = str(row.fromId);
+      const toId = str(row.toId);
+      if (!id || !fromId || !toId || fromId === toId) return null;
+      if (!sentenceIds.has(fromId) || !sentenceIds.has(toId)) return null;
+      const pair = `${fromId}->${toId}`;
+      if (linkPairs.has(pair)) return null;
+      linkPairs.add(pair);
+      const owner = sentences.find((s) => s.id === fromId);
+      const projectId = str(row.projectId) || owner?.projectId || '';
+      if (!projectIds.has(projectId)) return null;
+      return { id, projectId, fromId, toId, createdAt: iso(row.createdAt) } as SentenceLink;
+    })
+    .filter((l): l is SentenceLink => l !== null);
+
   const revisions = arr(source.revisions)
     .map((item) => {
       const row = (item ?? {}) as Record<string, unknown>;
@@ -272,6 +304,7 @@ export function sanitizeData(raw: unknown): AppData {
     categories,
     groups,
     types: types.length > 0 ? types : defaultTypes(),
+    links,
     revisions,
     settings,
     ui: { openProjectIds, activeProjectId, tabs },

@@ -4,6 +4,7 @@ import type {
   Project,
   Sentence,
   SentenceGroup,
+  SentenceLink,
   SentenceType,
   Snippet,
 } from '../types';
@@ -30,6 +31,7 @@ export interface DemoBundle {
   snippets: Snippet[];
   categories: Category[];
   types: SentenceType[];
+  links: SentenceLink[];
 }
 
 interface DemoSlice {
@@ -39,6 +41,7 @@ interface DemoSlice {
   categories: Category[];
   groups: SentenceGroup[];
   types: SentenceType[];
+  links: SentenceLink[];
 }
 
 /** Removes every demo row and leaves the user's own data untouched. */
@@ -51,6 +54,7 @@ export function stripDemo<T extends DemoSlice>(data: T): T {
     snippets: data.snippets.filter((s) => !isDemoId(s.id)),
     categories: data.categories.filter((c) => !isDemoId(c.id)),
     types: data.types.filter((t) => !isDemoId(t.id)),
+    links: data.links.filter((l) => !isDemoId(l.id) && !isDemoId(l.projectId)),
   };
 }
 
@@ -324,7 +328,31 @@ export function buildDemoData(now = nowIso()): DemoBundle {
     { id: 'demo_snp_video', title: 'سكربت فيديو ٦٠ ثانية', content: 'المشكلة في ١٠ ثواني، الحل في ٣٠، النتيجة في ٢٠.', color: 'pink', categoryId: DEMO_CATEGORY_ID, tags: ['فيديو'], createdAt: now, updatedAt: now, deletedAt: null },
   ];
 
-  return { projects, sentences, groups, snippets, categories, types };
+  const links: SentenceLink[] = [
+    {
+      id: 'demo_lnk_free_0',
+      projectId: DEMO_FREE_PROJECT_ID,
+      fromId: `${DEMO_FREE_PROJECT_ID}_sen_0`,
+      toId: `${DEMO_FREE_PROJECT_ID}_sen_1`,
+      createdAt: now,
+    },
+    {
+      id: 'demo_lnk_free_1',
+      projectId: DEMO_FREE_PROJECT_ID,
+      fromId: `${DEMO_FREE_PROJECT_ID}_sen_0`,
+      toId: `${DEMO_FREE_PROJECT_ID}_sen_2`,
+      createdAt: now,
+    },
+    {
+      id: 'demo_lnk_free_2',
+      projectId: DEMO_FREE_PROJECT_ID,
+      fromId: `${DEMO_FREE_PROJECT_ID}_sen_2`,
+      toId: `${DEMO_FREE_PROJECT_ID}_sen_3`,
+      createdAt: now,
+    },
+  ];
+
+  return { projects, sentences, groups, snippets, categories, types, links };
 }
 
 function typeIdOf(key: string): string | null {

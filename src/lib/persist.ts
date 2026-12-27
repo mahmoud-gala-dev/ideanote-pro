@@ -12,6 +12,7 @@ const sliceOf = (source: DataSliceLike): DataSliceLike => ({
   categories: source.categories,
   groups: source.groups,
   types: source.types,
+  links: source.links,
 });
 
 let activeHandle: PersistenceHandle | null = null;

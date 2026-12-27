@@ -26,15 +26,22 @@ export function buildMarkdown(project: Project, sentences: Sentence[]): string {
   return `${lines.join('\n')}\n`;
 }
 
-export function buildProjectFile(project: Project, sentences: Sentence[], groups: AppData['groups']): string {
+export function buildProjectFile(
+  project: Project,
+  sentences: Sentence[],
+  groups: AppData['groups'],
+  links: AppData['links'] = [],
+): string {
+  const ids = new Set(sentences.map((s) => s.id));
   return JSON.stringify(
     {
       kind: 'ideanote-project',
-      version: 3,
+      version: 4,
       exportedAt: new Date().toISOString(),
       project,
       sentences,
       groups: groups.filter((g) => g.projectId === project.id),
+      links: links.filter((l) => ids.has(l.fromId) && ids.has(l.toId)),
     },
     null,
     2,
@@ -42,7 +49,7 @@ export function buildProjectFile(project: Project, sentences: Sentence[], groups
 }
 
 export function buildBackupFile(data: AppData): string {
-  return JSON.stringify({ kind: 'ideanote-backup', version: 3, exportedAt: new Date().toISOString(), data }, null, 2);
+  return JSON.stringify({ kind: 'ideanote-backup', version: 4, exportedAt: new Date().toISOString(), data }, null, 2);
 }
 
 export function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8'): void {

@@ -9,6 +9,7 @@ export interface DataSliceLike {
   categories: AppData['categories'];
   groups: AppData['groups'];
   types: AppData['types'];
+  links: AppData['links'];
 }
 
 export interface MergeOptions {
@@ -80,6 +81,7 @@ export function mergeRemoteData(
     categories: mergeList(local.categories, base.categories, incoming.categories, () => false),
     groups: mergeList(local.groups, base.groups, incoming.groups, () => false),
     types: mergeList(local.types, base.types, incoming.types, () => false),
+    links: mergeList(local.links, base.links, incoming.links, () => false),
     revisions,
     settings: local.settings,
     ui: local.ui,

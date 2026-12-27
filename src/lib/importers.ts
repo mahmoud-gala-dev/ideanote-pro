@@ -7,6 +7,7 @@ export interface ProjectImportResult {
   project?: Project;
   sentences?: Sentence[];
   groups?: AppData['groups'];
+  links?: AppData['links'];
 }
 
 export function parseProjectFile(raw: string): ProjectImportResult {
@@ -29,6 +30,7 @@ export function parseProjectFile(raw: string): ProjectImportResult {
     projects: [source.project],
     sentences: Array.isArray(source.sentences) ? source.sentences : [],
     groups: Array.isArray(source.groups) ? source.groups : [],
+    links: Array.isArray(source.links) ? source.links : [],
     categories: [],
     snippets: [],
     revisions: [],
@@ -40,6 +42,7 @@ export function parseProjectFile(raw: string): ProjectImportResult {
     project,
     sentences: normalized.sentences,
     groups: normalized.groups,
+    links: normalized.links,
   };
 }
 
