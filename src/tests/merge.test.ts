@@ -52,6 +52,7 @@ const sliceOf = (data: AppData): DataSliceLike => ({
   categories: data.categories,
   groups: data.groups,
   types: data.types,
+  links: data.links,
 });
 
 const base = (): AppData => ({
