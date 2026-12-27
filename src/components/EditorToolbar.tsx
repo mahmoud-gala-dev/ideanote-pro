@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
   LayoutGrid,
+  Link2,
+  Camera,
+  Crosshair,
   List,
   Maximize,
   AlignLeft,
@@ -38,6 +41,11 @@ interface Props {
   onArticle: () => void;
   panMode: boolean;
   onTogglePan: () => void;
+  linkMode: boolean;
+  onToggleLink: () => void;
+  panned: boolean;
+  onRecenter: () => void;
+  onCapture: () => void;
 }
 
 export function EditorToolbar({
@@ -50,6 +58,11 @@ export function EditorToolbar({
   onArticle,
   panMode,
   onTogglePan,
+  linkMode,
+  onToggleLink,
+  panned,
+  onRecenter,
+  onCapture,
 }: Props) {
   const undo = useApp((s) => s.undo);
   const redo = useApp((s) => s.redo);
@@ -325,6 +338,20 @@ export function EditorToolbar({
       >
         <Hand size={15} />
       </button>
+      <button
+        type="button"
+        className={`icon-btn${linkMode ? ' active' : ''}`}
+        onClick={onToggleLink}
+        title="أداة الربط — دوس على جملة وبعدين على جملة تانية وعمل سهم (C)"
+        aria-pressed={linkMode}
+      >
+        <Link2 size={15} />
+      </button>
+      {panned ? (
+        <button type="button" className="icon-btn" onClick={onRecenter} title="إرجاع المساحة لمكانها">
+          <Crosshair size={15} />
+        </button>
+      ) : null}
       <div className="tool-sep" />
       <button
         type="button"
@@ -337,6 +364,9 @@ export function EditorToolbar({
       <div className="tool-sep" />
       <button type="button" className="btn small" onClick={onArticle} title="المقال — معاينة وتصدير">
         <FileText size={13} /> المقال
+      </button>
+      <button type="button" className="btn small" onClick={onCapture} title="لقطة PNG من المساحة">
+        <Camera size={13} /> لقطة
       </button>
       <button type="button" className="btn small" onClick={onNewSentence} title="جملة جديدة (Ctrl+N)">
         <Plus size={13} /> إدراج جملة

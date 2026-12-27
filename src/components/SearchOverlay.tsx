@@ -23,6 +23,7 @@ export function SearchOverlay() {
     categories: s.categories,
     groups: s.groups,
     types: s.types,
+    links: s.links,
     revisions: s.revisions,
     settings: s.settings,
     ui: s.ui,

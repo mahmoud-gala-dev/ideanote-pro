@@ -17,8 +17,12 @@ import {
   GripVertical,
   Layers,
   LayoutGrid,
+  Link2,
+  Palette,
   List,
   Focus,
+  Camera,
+  Crosshair,
   Maximize,
   MousePointerClick,
   Pencil,
@@ -29,17 +33,23 @@ import {
   Trash2,
   Ungroup,
 } from 'lucide-react';
-import type { ColorKey, Project, Sentence, SentenceGroup, SentenceType } from '../types';
+import type { ColorKey, Project, Sentence, SentenceGroup, SentenceLink, SentenceType } from '../types';
 import { blocksOf, useApp } from '../store/store';
 import { useProjectSentences } from '../store/selectors';
 import { SENTENCE_COLORS, colorTokens } from '../lib/palette';
+import { resolveSentenceColor } from '../lib/colors';
 import { splitText, toPlainText } from '../lib/text';
 import { isMergeDrop, splitPastedLines } from '../lib/dragDrop';
 import { SentenceTile } from './SentenceTile';
+import { LinkLayer } from './LinkLayer';
+import type { LinkDraft } from './LinkLayer';
+import { CaptureModal } from './CaptureModal';
+import type { CaptureMode, CaptureShot } from './CaptureModal';
+import { captureNode, cropToDataUrl } from '../lib/capture';
 import { EditorToolbar } from './EditorToolbar';
 import { ArticleModal } from './ArticleModal';
 import { ProjectPickerModal } from './ProjectPickerModal';
-import { action, heading, separator, swatchRow, useContextMenu } from './ContextMenu';
+import { action, heading, separator, submenu, swatchRow, useContextMenu } from './ContextMenu';
 import type { MenuEntry } from './ContextMenu';
 import { Modal } from './Modal';
 import { buildPlainText, downloadTextFile, safeFilename } from '../lib/exporters';
@@ -87,6 +97,11 @@ export function Workspace({ project }: { project: Project }) {
   const focusMode = useApp((s) => s.focusMode);
   const panMode = useApp((s) => s.panMode);
   const togglePanMode = useApp((s) => s.togglePanMode);
+  const linkMode = useApp((s) => s.linkMode);
+  const toggleLinkMode = useApp((s) => s.toggleLinkMode);
+  const links = useApp((s) => s.links);
+  const addLink = useApp((s) => s.addLink);
+  const removeLink = useApp((s) => s.removeLink);
   const setProjectLayout = useApp((s) => s.setProjectLayout);
   const selectAll = useApp((s) => s.selectAll);
   const clearSelection = useApp((s) => s.clearSelection);
@@ -97,6 +112,16 @@ export function Workspace({ project }: { project: Project }) {
 
   const { openMenu } = useContextMenu();
   const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  // Live DOM node of every sentence: the arrow layer measures them to stay attached.
+  const tileNodes = useRef<Map<string, HTMLElement>>(new Map());
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const panRef = useRef(pan);
+  panRef.current = pan;
+  const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
+  const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
+  const [linkFrom, setLinkFrom] = useState<string | null>(null);
+  const [captureOpen, setCaptureOpen] = useState(false);
   const scrollTimer = useRef<number | null>(null);
   const [splitTarget, setSplitTarget] = useState<Sentence | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -109,6 +134,10 @@ export function Workspace({ project }: { project: Project }) {
   const [noteTarget, setNoteTarget] = useState<Sentence | null>(null);
 
   const projectGroups = useMemo(() => groups.filter((g) => g.projectId === project.id), [groups, project.id]);
+  const projectLinks = useMemo(
+    () => links.filter((link) => link.projectId === project.id),
+    [links, project.id],
+  );
   const groupById = useMemo(() => new Map(projectGroups.map((g) => [g.id, g])), [projectGroups]);
   const sentenceById = useMemo(() => new Map(sentences.map((s) => [s.id, s])), [sentences]);
   const selectedSentences = useMemo(() => sentences.filter((s) => selection.includes(s.id)), [sentences, selection]);
@@ -213,22 +242,205 @@ export function Workspace({ project }: { project: Project }) {
   }, []);
 
   const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const node = surfaceRef.current;
-    if (!node) return;
+    if (event.button !== 0 && event.button !== 1) return;
     event.preventDefault();
-    const origin = { x: event.clientX, y: event.clientY, left: node.scrollLeft, top: node.scrollTop };
+    const origin = { x: event.clientX, y: event.clientY, base: { ...panRef.current } };
     setPanning(true);
     const onMove = (move: PointerEvent) => {
-      node.scrollLeft = origin.left - (move.clientX - origin.x);
-      node.scrollTop = origin.top - (move.clientY - origin.y);
+      // Free panning in every direction, even where there is nothing to scroll: the canvas is
+      // moved under the pointer like a board on a desk.
+      setPan({
+        x: origin.base.x + (move.clientX - origin.x),
+        y: origin.base.y + (move.clientY - origin.y),
+      });
     };
     const onUp = () => {
       setPanning(false);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  // A new project or a different layout starts from the canvas's own position.
+  useEffect(() => {
+    setPan({ x: 0, y: 0 });
+  }, [project.id, project.layout]);
+
+  // ---- arrows between sentences -------------------------------------------------
+
+  const registerTile = useCallback((id: string, node: HTMLElement | null) => {
+    if (node) tileNodes.current.set(id, node);
+    else tileNodes.current.delete(id);
+  }, []);
+
+  const colorForSentence = useCallback(
+    (id: string) => {
+      const sentence = sentenceById.get(id);
+      if (!sentence) return 'var(--text-dim)';
+      return colorTokens(resolveSentenceColor(sentence, types)).solid;
+    },
+    [sentenceById, types],
+  );
+
+  const startLinkDrag = (event: ReactPointerEvent<HTMLElement>, fromId: string) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setSelectedLinkId(null);
+    setLinkDraft({ from: fromId, x: event.clientX, y: event.clientY });
+    const onMove = (move: PointerEvent) => {
+      setLinkDraft((draft) => (draft ? { ...draft, x: move.clientX, y: move.clientY } : draft));
+    };
+    const onUp = (up: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setLinkDraft(null);
+      const element = document.elementFromPoint(up.clientX, up.clientY) as HTMLElement | null;
+      const targetId = element?.closest('[data-sentence-id]')?.getAttribute('data-sentence-id') ?? null;
+      if (!targetId) return;
+      if (targetId === fromId) {
+        showToast('السهم لازم يوصل لجملة تانية', 'info');
+        return;
+      }
+      if (addLink(project.id, fromId, targetId)) showToast('اتعمل السهم — دوس عليه عشان تحذفه', 'ok');
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  /** Link tool: first click picks the start sentence, second click draws the arrow. */
+  const handleLinkClick = (event: ReactMouseEvent<HTMLDivElement>): boolean => {
+    if (!linkMode) return false;
+    const tile = (event.target as HTMLElement).closest('[data-sentence-id]') as HTMLElement | null;
+    const id = tile?.getAttribute('data-sentence-id') ?? null;
+    if (!id) return false;
+    event.stopPropagation();
+    if (!linkFrom) {
+      setLinkFrom(id);
+      showToast('دوس على الجملة اللي السهم هيشاور عليها', 'info');
+      return true;
+    }
+    if (linkFrom === id) {
+      setLinkFrom(null);
+      return true;
+    }
+    if (addLink(project.id, linkFrom, id)) showToast('اتعمل السهم — دوس عليه عشان تحذفه', 'ok');
+    setLinkFrom(null);
+    return true;
+  };
+
+  useEffect(() => {
+    if (!linkFrom && !selectedLinkId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setLinkFrom(null);
+      setSelectedLinkId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [linkFrom, selectedLinkId]);
+
+  // Delete removes the arrow that is selected, without touching the selected sentences.
+  useEffect(() => {
+    if (!selectedLinkId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Delete' && event.key !== 'Backspace') return;
+      if (selection.length > 0) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName.toLowerCase();
+      if (target && (target.isContentEditable || tag === 'input' || tag === 'textarea')) return;
+      event.preventDefault();
+      removeLink(selectedLinkId);
+      setSelectedLinkId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedLinkId, removeLink, selection.length]);
+
+  const linkMenu = (event: ReactMouseEvent, link: SentenceLink): void => {
+    setSelectedLinkId(link.id);
+    openMenu(event, [
+      heading('link', 'السهم'),
+      action(
+        'reverse',
+        'عكس اتجاه السهم',
+        () => {
+          removeLink(link.id);
+          addLink(project.id, link.toId, link.fromId);
+        },
+        { icon: <Link2 size={14} /> },
+      ),
+      separator,
+      action('delete-link', 'حذف السهم', () => removeLink(link.id), {
+        icon: <Trash2 size={14} />,
+        danger: true,
+      }),
+    ]);
+  };
+
+  const takeCapture = async (mode: CaptureMode): Promise<CaptureShot> => {
+    const stage = stageRef.current;
+    const surface = surfaceRef.current;
+    if (!stage || !surface) throw new Error('المساحة مش جاهزة');
+    const previousSelection = selection;
+    const previousLink = selectedLinkId;
+    const previousLinkFrom = linkFrom;
+    // Selection rings and handles are app chrome: they are cleared for the picture only.
+    setSelection([]);
+    setSelectedLinkId(null);
+    setLinkFrom(null);
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    try {
+      const style = window.getComputedStyle(surface);
+      const surfaceBg = style.backgroundColor;
+      const background =
+        surfaceBg && surfaceBg !== 'rgba(0, 0, 0, 0)' && surfaceBg !== 'transparent'
+          ? surfaceBg
+          : window.getComputedStyle(document.body).backgroundColor || '#0f1218';
+      const shot = await captureNode({
+        node: stage,
+        background,
+        skipClassNames: ['tile-handle', 'tile-link-handle', 'link-delete', 'new-block-zone'],
+      });
+      let result = {
+        dataUrl: shot.dataUrl,
+        width: Math.round(shot.width * shot.scale),
+        height: Math.round(shot.height * shot.scale),
+        scaledDown: shot.scaledDown,
+      };
+      if (mode === 'visible') {
+        const surfaceRect = surface.getBoundingClientRect();
+        const stageRect = stage.getBoundingClientRect();
+        const pad = {
+          left: parseFloat(style.paddingLeft) || 0,
+          right: parseFloat(style.paddingRight) || 0,
+          top: parseFloat(style.paddingTop) || 0,
+          bottom: parseFloat(style.paddingBottom) || 0,
+        };
+        const rect = {
+          x: surfaceRect.left + pad.left - stageRect.left,
+          y: surfaceRect.top + pad.top - stageRect.top,
+          w: surfaceRect.width - pad.left - pad.right,
+          h: surfaceRect.height - pad.top - pad.bottom,
+        };
+        const cropped = await cropToDataUrl(shot.dataUrl, rect, shot.scale, background);
+        result = {
+          dataUrl: cropped.dataUrl,
+          width: cropped.width,
+          height: cropped.height,
+          scaledDown: shot.scaledDown,
+        };
+      }
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+      return { ...result, mode, fileName: `${safeFilename(project.name)}-${stamp}.png` };
+    } finally {
+      setSelection(previousSelection);
+      setSelectedLinkId(previousLink);
+      setLinkFrom(previousLinkFrom);
+    }
   };
 
   const createAtPointer = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -290,77 +502,137 @@ export function Workspace({ project }: { project: Project }) {
     const ids = idsFor(sentence);
     if (!selection.includes(sentence.id)) setSelection([sentence.id]);
     const group = sentence.groupId ? groupById.get(sentence.groupId) : null;
+    const attached = projectLinks.filter((link) => link.fromId === sentence.id || link.toId === sentence.id);
+    const shortOf = (id: string): string => {
+      const text = sentenceById.get(id)?.content.trim() ?? '';
+      return text.length > 24 ? `${text.slice(0, 24)}…` : text || 'جملة فاضية';
+    };
+
     const entries: MenuEntry[] = [
       heading('s1', ids.length > 1 ? `محدد ${ids.length} جملة` : 'الجملة'),
       action('edit', 'تعديل الجملة', () => startEdit(sentence.id), { icon: <Pencil size={14} /> }),
       action('duplicate', 'تكرار', () => duplicateSentences(ids), { icon: <Copy size={14} />, shortcut: 'Ctrl+D' }),
-      action('transfer', 'نقل أو نسخ إلى مشروع تاني…', () => setTransferIds(ids), {
-        icon: <FolderInput size={14} />,
-      }),
       action('copy', 'نسخ النص', () => void copyText(sentence.content, 'تم نسخ نص الجملة'), {
         icon: <Clipboard size={14} />,
       }),
-      action('favorite', sentence.favorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة', () => toggleFlag(ids, 'favorite'), {
-        icon: <Star size={14} />,
-      }),
       action('note', 'ملاحظة على الجملة', () => setNoteTarget(sentence), { icon: <StickyNote size={14} /> }),
       separator,
-      action('split', 'فصل الجملة إلى أجزاء', () => setSplitTarget(sentence), { icon: <Scissors size={14} /> }),
-      action(
-        'own-line',
-        sentence.ownLine ? 'إلغاء السطر المستقل' : 'جملة في سطر لوحدها',
-        () => setOwnLine(ids, !sentence.ownLine),
-        { icon: <List size={14} /> },
-      ),
-      action(
-        'new-block',
-        'كتلة جديدة من الجملة',
-        () => {
-          const id = createGroup(project.id, ids);
-          if (id) showToast('كتلة جديدة — سمّها من رأس الكتلة', 'ok');
-        },
-        { icon: <Layers size={14} /> },
-      ),
-      action(
-        'group',
-        'تجميع المحدد في مجموعة',
-        () => {
-          const id = createGroup(project.id, ids);
-          if (id) showToast('تم إنشاء مجموعة — تقدر تسميها من رأس المجموعة', 'ok');
-        },
-        { icon: <Layers size={14} /> },
-      ),
-      group
-        ? action('ungroup', `إخراج من مجموعة «${group.name}»`, () => removeFromGroup(ids), {
-            icon: <Ungroup size={14} />,
-          })
-        : action('ungroup', 'مش جوه مجموعة', () => undefined, { disabled: true, icon: <Ungroup size={14} /> }),
-      heading('types', 'النوع (اللون الذكي)'),
-      ...types.map((type: SentenceType) =>
-        action(`type-${type.id}`, type.name, () => setType(ids, type.id), {
-          icon: (
-            <span
-              style={{
-                width: 10,
-                height: 10,
-                borderRadius: 3,
-                background: colorTokens(type.color).solid,
-                display: 'inline-block',
-              }}
-            />
+      submenu(
+        'links',
+        'الأسهم',
+        [
+          action(
+            'link-from',
+            'اعمل سهم من الجملة دي…',
+            () => {
+              setLinkFrom(sentence.id);
+              showToast('دوس على الجملة اللي السهم هيشاور عليها', 'info');
+            },
+            { icon: <Link2 size={14} /> },
           ),
-        }),
+          ...(attached.length > 0 ? [separator, heading('link-list', 'الأسهم الموجودة')] : []),
+          ...attached.map((link) => {
+            const outgoing = link.fromId === sentence.id;
+            return action(
+              `link-del-${link.id}`,
+              `${outgoing ? '→' : '←'} ${shortOf(outgoing ? link.toId : link.fromId)}`,
+              () => removeLink(link.id),
+              { danger: true },
+            );
+          }),
+        ],
+        { icon: <Link2 size={14} /> },
       ),
-      action('type-none', 'بدون نوع', () => setType(ids, null)),
-      heading('colors', 'لون مخصص للجملة'),
-      swatchRow(
-        'colors-row',
-        SENTENCE_COLORS.map((color) => ({
-          key: color.key,
-          label: `${color.labelAr} / ${color.labelEn}`,
-          solid: color.solid,
-        })),
-        (key) => setColor(ids, key as ColorKey),
+      submenu(
+        'structure',
+        'البنية',
+        [
+          action('split', 'فصل الجملة إلى أجزاء', () => setSplitTarget(sentence), { icon: <Scissors size={14} /> }),
+          action(
+            'own-line',
+            sentence.ownLine ? 'إلغاء السطر المستقل' : 'جملة في سطر لوحدها',
+            () => setOwnLine(ids, !sentence.ownLine),
+            { icon: <List size={14} /> },
+          ),
+          action(
+            'new-block',
+            'كتلة جديدة من الجملة',
+            () => {
+              const id = createGroup(project.id, ids);
+              if (id) showToast('كتلة جديدة — سمّها من رأس الكتلة', 'ok');
+            },
+            { icon: <Layers size={14} /> },
+          ),
+          action(
+            'group',
+            'تجميع المحدد في مجموعة',
+            () => {
+              const id = createGroup(project.id, ids);
+              if (id) showToast('تم إنشاء مجموعة — تقدر تسميها من رأس المجموعة', 'ok');
+            },
+            { icon: <Layers size={14} /> },
+          ),
+          group
+            ? action('ungroup', `إخراج من مجموعة «${group.name}»`, () => removeFromGroup(ids), {
+                icon: <Ungroup size={14} />,
+              })
+            : action('ungroup', 'مش جوه مجموعة', () => undefined, { disabled: true, icon: <Ungroup size={14} /> }),
+        ],
+        { icon: <Layers size={14} /> },
+      ),
+      submenu(
+        'type',
+        'النوع (اللون الذكي)',
+        [
+          ...types.map((type: SentenceType) =>
+            action(`type-${type.id}`, type.name, () => setType(ids, type.id), {
+              icon: (
+                <span
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: 3,
+                    background: colorTokens(type.color).solid,
+                    display: 'inline-block',
+                  }}
+                />
+              ),
+            }),
+          ),
+          separator,
+          action('type-none', 'بدون نوع', () => setType(ids, null)),
+        ],
+        { icon: <Palette size={14} /> },
+      ),
+      submenu(
+        'colors',
+        'لون مخصص',
+        [
+          swatchRow(
+            'colors-row',
+            SENTENCE_COLORS.map((color) => ({
+              key: color.key,
+              label: `${color.labelAr} / ${color.labelEn}`,
+              solid: color.solid,
+            })),
+            (key) => setColor(ids, key as ColorKey),
+          ),
+          action('color-reset', 'رجوع للون النوع', () => setColor(ids, null)),
+        ],
+        { icon: <Palette size={14} /> },
+      ),
+      submenu(
+        'more',
+        'المزيد',
+        [
+          action('favorite', sentence.favorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة', () => toggleFlag(ids, 'favorite'), {
+            icon: <Star size={14} />,
+          }),
+          action('transfer', 'نقل أو نسخ إلى مشروع تاني…', () => setTransferIds(ids), {
+            icon: <FolderInput size={14} />,
+          }),
+        ],
+        { icon: <FolderInput size={14} /> },
       ),
       separator,
       action('delete', 'حذف', () => deleteSentences(ids), { icon: <Trash2 size={14} />, danger: true }),
@@ -647,12 +919,41 @@ export function Workspace({ project }: { project: Project }) {
         onContextMenu={(event) => sentenceMenu(event, sentence)}
         onOpenNote={() => setNoteTarget(sentence)}
         dragHandleProps={injected.dragHandleProps}
-        setNodeRef={injected.setNodeRef}
+        setNodeRef={(node) => {
+          injected.setNodeRef?.(node);
+          registerTile(sentence.id, node);
+        }}
         style={injected.style}
         dragging={injected.dragging}
+        onStartLink={(event) => startLinkDrag(event, sentence.id)}
+        linkSource={linkFrom === sentence.id}
+        pickMode={linkMode || linkFrom !== null}
       />
     );
   };
+
+  // The arrow layer sits behind the sentences, inside the same element that the hand tool moves,
+  // so arrows follow their sentences when they move, when the canvas pans and when it scrolls.
+  const layoutRank = project.layout === 'free' ? 1000 : project.layout === 'vertical' ? 2000 : 3000;
+  const stageStyle: CSSProperties = { transform: `translate(${pan.x}px, ${pan.y}px)` };
+  const linkOverlay = (
+    <LinkLayer
+      links={projectLinks}
+      stageRef={stageRef}
+      nodesRef={tileNodes}
+      version={sentences.length + layoutRank}
+      dragging={draggingId !== null}
+      selectedId={selectedLinkId}
+      colorFor={colorForSentence}
+      onSelect={(id) => {
+        setSelectedLinkId(id);
+        if (id) clearSelection();
+      }}
+      onDelete={(id) => removeLink(id)}
+      onMenu={linkMenu}
+      draft={linkDraft}
+    />
+  );
 
   return (
     <div className="workspace">
@@ -673,13 +974,22 @@ export function Workspace({ project }: { project: Project }) {
           onArticle={() => setArticleOpen(true)}
           panMode={panMode}
           onTogglePan={togglePanMode}
+          linkMode={linkMode}
+          onToggleLink={toggleLinkMode}
+          panned={pan.x !== 0 || pan.y !== 0}
+          onRecenter={() => setPan({ x: 0, y: 0 })}
+          onCapture={() => setCaptureOpen(true)}
         />
         <div
-          className={`editor-surface${panMode ? ' pan-mode' : ''}${panning ? ' panning' : ''}${spacePan ? ' pan-ready' : ''}`}
+          className={`editor-surface${panMode ? ' pan-mode' : ''}${panning ? ' panning' : ''}${spacePan ? ' pan-ready' : ''}${linkMode || linkFrom ? ' link-mode' : ''}`}
           ref={surfaceRef}
           onScroll={handleScroll}
-          onPointerDown={(event) => {
-            if (event.button === 1 || panMode || spacePan) startPan(event);
+          onPointerDownCapture={(event) => {
+            if (event.button === 1 || panMode || spacePan) {
+              // The hand wins over everything underneath it, including a sentence's drag handle.
+              event.stopPropagation();
+              startPan(event);
+            }
           }}
           onContextMenu={(event) => {
             if ((event.target as HTMLElement).closest('.tile, .group-box')) return;
@@ -688,12 +998,15 @@ export function Workspace({ project }: { project: Project }) {
           }}
           onClick={(event) => {
             if (panMode || spacePan) return;
+            if (handleLinkClick(event)) return;
+            if ((event.target as HTMLElement).closest('.link-layer, .link-delete')) return;
             if ((event.target as HTMLElement).closest('.tile, .group-box, .new-block-zone, .editor-toolbar')) return;
             // A single click on empty space only clears the selection; adding is a double click.
+            setSelectedLinkId(null);
             clearSelection();
           }}
           onDoubleClick={(event) => {
-            if (panMode || spacePan) return;
+            if (panMode || spacePan || linkMode || linkFrom) return;
             if ((event.target as HTMLElement).closest('.tile, .group-box, .new-block-zone, .editor-toolbar')) return;
             createAtPointer(event);
           }}
@@ -701,10 +1014,21 @@ export function Workspace({ project }: { project: Project }) {
           {sentences.length === 0 ? (
             <EmptyEditor onCreate={() => newSentence(null)} />
           ) : project.layout === 'free' ? (
-            <FreeCanvas sentences={sentences} renderTile={renderTile} />
+            <FreeCanvas
+              sentences={sentences}
+              renderTile={renderTile}
+              stageRef={stageRef}
+              stageStyle={stageStyle}
+              overlay={linkOverlay}
+            />
           ) : (
             <SortableContext items={orderedIds} strategy={rectSortingStrategy}>
-              <div className={project.layout === 'flow' ? 'flow-layout' : 'vertical-layout'}>
+              <div
+                className={project.layout === 'flow' ? 'flow-layout' : 'vertical-layout'}
+                ref={stageRef}
+                style={stageStyle}
+              >
+                {linkOverlay}
                 {blocks.map((block) => {
                   if (!block.groupId) {
                     const sentence = sentenceById.get(block.ids[0]);
@@ -758,6 +1082,12 @@ export function Workspace({ project }: { project: Project }) {
         ids={transferIds ?? []}
         sourceProjectId={project.id}
         onClose={() => setTransferIds(null)}
+      />
+      <CaptureModal
+        open={captureOpen}
+        onClose={() => setCaptureOpen(false)}
+        projectName={project.name}
+        onCapture={takeCapture}
       />
       <SplitModal
         sentence={splitTarget}
@@ -834,9 +1164,15 @@ function FreeSentence({
 function FreeCanvas({
   sentences,
   renderTile,
+  stageRef,
+  stageStyle,
+  overlay,
 }: {
   sentences: Sentence[];
   renderTile: (sentence: Sentence, props: TileInjectedProps) => ReactNode;
+  stageRef: React.MutableRefObject<HTMLDivElement | null>;
+  stageStyle: CSSProperties;
+  overlay: ReactNode;
 }) {
   // The whole canvas is one drop target, so it must not draw a frame while a sentence is
   // dragged over it: the pointer is always "over" it, and a dashed outline around the entire
@@ -849,10 +1185,14 @@ function FreeCanvas({
   return (
     <div
       className="free-layout"
-      ref={setNodeRef}
+      ref={(node) => {
+        setNodeRef(node);
+        stageRef.current = node;
+      }}
       dir="ltr"
-      style={{ width: `max(100%, ${width}px)`, minHeight: `max(100%, ${height}px)` }}
+      style={{ width: `max(100%, ${width}px)`, minHeight: `max(100%, ${height}px)`, ...stageStyle }}
     >
+      {overlay}
       {sentences.map((sentence) => (
         <FreeSentence key={sentence.id} id={sentence.id} x={sentence.freeX ?? 0} y={sentence.freeY ?? 0}>
           {(props) => renderTile(sentence, props)}

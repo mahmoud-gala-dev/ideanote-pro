@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
-import { GripVertical, Star, StickyNote } from 'lucide-react';
+import { GripVertical, Link2, Star, StickyNote } from 'lucide-react';
 import type { Sentence, SentenceType } from '../types';
 import { colorTokens } from '../lib/palette';
 import { resolveSentenceColor, typeLabel } from '../lib/colors';
@@ -28,6 +28,12 @@ export interface SentenceTileProps {
   /** Text of the sentence being dragged over this one, shown as a preview before it is merged in. */
   mergePreview?: string | null;
   onPasteMultiline?: (lines: string[], currentText: string) => void;
+  /** Pull an arrow from this sentence to another one. */
+  onStartLink?: (event: React.PointerEvent<HTMLElement>) => void;
+  /** This sentence is the start of the arrow being drawn. */
+  linkSource?: boolean;
+  /** The link tool is on: clicks pick link ends instead of selecting or editing. */
+  pickMode?: boolean;
 }
 
 export function SentenceTile({
@@ -50,6 +56,9 @@ export function SentenceTile({
   groupColor,
   mergePreview,
   onPasteMultiline,
+  onStartLink,
+  linkSource,
+  pickMode,
 }: SentenceTileProps) {
   const editRef = useRef<HTMLDivElement | null>(null);
   const tokens = colorTokens(resolveSentenceColor(sentence, types));
@@ -102,16 +111,17 @@ export function SentenceTile({
   return (
     <div
       ref={setNodeRef}
-      className={`tile${selected ? ' selected' : ''}${dragging ? ' dragging' : ''}${sentence.ownLine ? ' own-line' : ''}${mergePreview ? ' merge-target' : ''}`}
+      className={`tile${selected ? ' selected' : ''}${dragging ? ' dragging' : ''}${sentence.ownLine ? ' own-line' : ''}${mergePreview ? ' merge-target' : ''}${linkSource ? ' link-source' : ''}${pickMode ? ' pick-mode' : ''}`}
       style={tileStyle}
       data-sentence-id={sentence.id}
       onMouseDown={(event) => {
-        if (editing) return;
+        if (editing || pickMode) return;
         if ((event.target as HTMLElement).closest('.tile-handle')) return;
         onSelect(event);
       }}
       onDoubleClick={(event) => {
         event.stopPropagation();
+        if (pickMode) return;
         onStartEdit();
       }}
       onContextMenu={(event) => {
@@ -132,6 +142,22 @@ export function SentenceTile({
           }}
         >
           <GripVertical size={14} />
+        </button>
+      ) : null}
+
+      {onStartLink ? (
+        <button
+          type="button"
+          className="tile-link-handle"
+          title="اسحب من هنا لجملة تانية وعمل سهم"
+          aria-label="اسحب لعمل سهم لجملة تانية"
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            onStartLink(event);
+          }}
+          onMouseDown={(event) => event.stopPropagation()}
+        >
+          <Link2 size={12} />
         </button>
       ) : null}
 

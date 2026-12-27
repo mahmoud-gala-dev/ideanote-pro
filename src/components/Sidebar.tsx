@@ -141,7 +141,7 @@ export function Sidebar({ onNavigate, open }: { onNavigate?: () => void; open?: 
           const list = liveSentences(sentences.filter((s) => s.projectId === project.id));
           downloadTextFile(
             `${safeFilename(project.name)}.ideanote.json`,
-            buildProjectFile(project, list, groups),
+            buildProjectFile(project, list, groups, useApp.getState().links),
             'application/json',
           );
         },

@@ -139,7 +139,7 @@ export function TopBar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
         if (!activeProject) return;
         downloadTextFile(
           `${safeFilename(activeProject.name)}.ideanote.json`,
-          buildProjectFile(activeProject, sentences, groups),
+          buildProjectFile(activeProject, sentences, groups, useApp.getState().links),
           'application/json',
         );
         showToast('تم تصدير ملف المشروع', 'ok');
@@ -198,6 +198,7 @@ export function TopBar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
         projects: [result.project],
         sentences: result.sentences ?? [],
         groups: result.groups ?? [],
+        links: result.links ?? [],
       });
       showToast('تم استيراد المشروع', 'ok');
     } catch (error) {
