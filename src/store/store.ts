@@ -10,6 +10,7 @@ import type {
   Route,
   Sentence,
   SentenceGroup,
+  SentenceLink,
   SentenceType,
   Settings,
   Snippet,
@@ -27,6 +28,7 @@ interface DataSlice {
   categories: Category[];
   groups: SentenceGroup[];
   types: SentenceType[];
+  links: SentenceLink[];
 }
 
 export type ToastTone = 'ok' | 'error' | 'info';
@@ -56,6 +58,8 @@ interface StoreState extends AppData {
   focusMode: boolean;
   /** Hand tool: dragging the editor surface pans it instead of selecting text or tiles. */
   panMode: boolean;
+  /** Link tool: click one sentence then another to draw an arrow between them. */
+  linkMode: boolean;
   multiTabOthers: number;
   multiTabDismissed: boolean;
 
@@ -69,6 +73,11 @@ interface StoreState extends AppData {
   toggleFocusMode: () => void;
   setPanMode: (on: boolean) => void;
   togglePanMode: () => void;
+  setLinkMode: (on: boolean) => void;
+  toggleLinkMode: () => void;
+  /** Draws an arrow from one sentence to another. Returns the new link id, or null when it exists. */
+  addLink: (projectId: string, fromId: string, toId: string) => string | null;
+  removeLink: (id: string) => void;
   /** Moves the given sentences one step up or down inside their own group. */
   nudgeSentences: (ids: string[], direction: -1 | 1) => void;
 
@@ -174,6 +183,7 @@ const pickData = (state: StoreState): DataSlice => ({
   categories: state.categories,
   groups: state.groups,
   types: state.types,
+  links: state.links,
 });
 
 export const toAppData = (state: StoreState): AppData => ({
@@ -267,6 +277,7 @@ export const useApp = create<StoreState>()((set, get) => {
     panelTab: 'merge',
     focusMode: false,
     panMode: false,
+    linkMode: false,
     multiTabOthers: 0,
     multiTabDismissed: false,
     editingId: null,
@@ -285,11 +296,43 @@ export const useApp = create<StoreState>()((set, get) => {
     dismissToast: () => set({ toast: null }),
     setFocusMode: (on) => set({ focusMode: on, editingId: on ? null : get().editingId }),
     toggleFocusMode: () => set({ focusMode: !get().focusMode, editingId: null }),
-    setPanMode: (on) => set({ panMode: on, editingId: null }),
+    setPanMode: (on) =>
+      set({ panMode: on, editingId: null, linkMode: on ? false : get().linkMode }),
     togglePanMode: () => {
       const on = !get().panMode;
-      set({ panMode: on, editingId: null, selection: on ? [] : get().selection });
+      set({ panMode: on, editingId: null, linkMode: false, selection: on ? [] : get().selection });
       if (on) get().showToast('أداة اليد شغالة — اسحب المساحة للتنقل، وH للخروج منها', 'info');
+    },
+    setLinkMode: (on) =>
+      set({ linkMode: on, panMode: on ? false : get().panMode, editingId: null }),
+    toggleLinkMode: () => {
+      const on = !get().linkMode;
+      set({ linkMode: on, panMode: false, editingId: null });
+      if (on) get().showToast('أداة الربط شغالة — دوس على الجملة الأولى وبعدين على الجملة اللي بعدها', 'info');
+    },
+    addLink: (projectId, fromId, toId) => {
+      if (!projectId || !fromId || !toId || fromId === toId) return null;
+      const state = get();
+      const exists = state.links.some(
+        (link) =>
+          (link.fromId === fromId && link.toId === toId) ||
+          (link.fromId === toId && link.toId === fromId),
+      );
+      if (exists) {
+        get().showToast('السهم ده موجود بالفعل', 'info');
+        return null;
+      }
+      const id = newId('lnk');
+      apply('ربط جملتين', 'سهم جديد', (data) => ({
+        links: [...data.links, { id, projectId, fromId, toId, createdAt: nowIso() }],
+      }), projectId);
+      return id;
+    },
+    removeLink: (id) => {
+      const state = get();
+      const link = state.links.find((l) => l.id === id);
+      if (!link) return;
+      apply('حذف سهم', '', (data) => ({ links: data.links.filter((l) => l.id !== id) }), link.projectId);
     },
     nudgeSentences: (ids, direction) => {
       const state = get();
@@ -328,6 +371,7 @@ export const useApp = create<StoreState>()((set, get) => {
         categories: data.categories,
         groups: data.groups,
         types: data.types,
+        links: data.links,
         revisions: data.revisions,
         dirty: true,
       }),
@@ -436,6 +480,11 @@ export const useApp = create<StoreState>()((set, get) => {
         createdAt: nowIso(),
         updatedAt: nowIso(),
       }));
+      const sentenceMap = new Map<string, string>();
+      liveSentences(state.sentences.filter((s) => s.projectId === id)).forEach((s, index) => {
+        const copy = copies[index];
+        if (copy) sentenceMap.set(s.id, copy.id);
+      });
       apply('نسخة مشروع', source.name, (data) => ({
         projects: [
           {
@@ -450,6 +499,18 @@ export const useApp = create<StoreState>()((set, get) => {
         ],
         sentences: [...data.sentences, ...copies],
         groups: [...data.groups, ...newGroups],
+        links: [
+          ...data.links,
+          ...state.links
+            .filter((link) => link.projectId === id)
+            .map((link) => {
+              const from = sentenceMap.get(link.fromId);
+              const to = sentenceMap.get(link.toId);
+              if (!from || !to) return null;
+              return { ...link, id: newId('lnk'), projectId: newProjectId, fromId: from, toId: to };
+            })
+            .filter((link): link is SentenceLink => link !== null),
+        ],
       }), newProjectId);
       get().openProject(newProjectId);
       return newProjectId;
@@ -469,6 +530,7 @@ export const useApp = create<StoreState>()((set, get) => {
         projects: data.projects.filter((p) => p.id !== id),
         sentences: data.sentences.filter((s) => s.projectId !== id),
         groups: data.groups.filter((g) => g.projectId !== id),
+        links: data.links.filter((l) => l.projectId !== id),
       }), id),
     setProjectLayout: (id, layout) =>
       apply('تغيير العرض', layout, (data) => ({
@@ -535,6 +597,8 @@ export const useApp = create<StoreState>()((set, get) => {
       const projectId = state.sentences.find((s) => ids.includes(s.id))?.projectId ?? null;
       apply('حذف جمل', `${ids.length}`, (data) => ({
         sentences: data.sentences.map((s) => (ids.includes(s.id) ? { ...s, deletedAt: nowIso() } : s)),
+        // An arrow with a missing end is meaningless, so the sentence takes its arrows with it.
+        links: data.links.filter((link) => !ids.includes(link.fromId) && !ids.includes(link.toId)),
         projects: projectId ? touchProject(data.projects, projectId) : data.projects,
       }), projectId);
       get().setSelection(state.selection.filter((s) => !ids.includes(s)));
@@ -546,6 +610,7 @@ export const useApp = create<StoreState>()((set, get) => {
     purgeSentence: (id) =>
       apply('حذف نهائي', '', (data) => ({
         sentences: data.sentences.filter((s) => s.id !== id),
+        links: data.links.filter((link) => link.fromId !== id && link.toId !== id),
       }), null),
     duplicateSentences: (ids) => {
       if (ids.length === 0) return;
@@ -639,6 +704,7 @@ export const useApp = create<StoreState>()((set, get) => {
       }));
       const byId = new Map(transferred.map((s) => [s.id, s] as const));
       const sourceProjects = Array.from(new Set(picked.map((s) => s.projectId)));
+      const movedIds = new Set(picked.map((s) => s.id));
       apply(
         copying ? 'نسخ جمل لمشروع' : 'نقل جمل لمشروع',
         `${transferred.length} → ${target.name}`,
@@ -646,6 +712,8 @@ export const useApp = create<StoreState>()((set, get) => {
           sentences: copying
             ? [...data.sentences, ...transferred]
             : data.sentences.map((s) => byId.get(s.id) ?? s),
+          // An arrow cannot cross into another project: a moved sentence loses its arrows.
+          links: copying ? data.links : data.links.filter((l) => !movedIds.has(l.fromId) && !movedIds.has(l.toId)),
           projects: sourceProjects.reduce((acc, id) => touchProject(acc, id), touchProject(data.projects, targetProjectId)),
         }),
         targetProjectId,
@@ -1115,12 +1183,26 @@ export const useApp = create<StoreState>()((set, get) => {
           groupIdMap.set(g.id, id);
           return { ...g, id, projectId: projectIdMap.get(g.projectId) ?? g.projectId };
         });
-        const sentences = data.sentences.map((s) => ({
-          ...s,
-          id: newId('sen'),
-          projectId: projectIdMap.get(s.projectId) ?? s.projectId,
-          groupId: s.groupId ? groupIdMap.get(s.groupId) ?? null : null,
-        }));
+        const sentenceIdMap = new Map<string, string>();
+        const sentences = data.sentences.map((s) => {
+          const id = newId('sen');
+          sentenceIdMap.set(s.id, id);
+          return {
+            ...s,
+            id,
+            projectId: projectIdMap.get(s.projectId) ?? s.projectId,
+            groupId: s.groupId ? groupIdMap.get(s.groupId) ?? null : null,
+          };
+        });
+        const links = data.links
+          .map((link) => {
+            const fromId = sentenceIdMap.get(link.fromId);
+            const toId = sentenceIdMap.get(link.toId);
+            const projectId = projectIdMap.get(link.projectId);
+            if (!fromId || !toId || !projectId) return null;
+            return { ...link, id: newId('lnk'), projectId, fromId, toId };
+          })
+          .filter((link): link is SentenceLink => link !== null);
         const snippetIdMap = new Map<string, string>();
         const snippets = data.snippets.map((s) => {
           const id = newId('snp');
@@ -1132,6 +1214,7 @@ export const useApp = create<StoreState>()((set, get) => {
           groups: [...current.groups, ...groups],
           sentences: [...current.sentences, ...sentences],
           snippets: [...current.snippets, ...snippets],
+          links: [...current.links, ...links],
         };
       });
     },
@@ -1143,6 +1226,7 @@ export const useApp = create<StoreState>()((set, get) => {
           projects: [...demo.projects, ...base.projects],
           sentences: [...base.sentences, ...demo.sentences],
           groups: [...base.groups, ...demo.groups],
+          links: [...base.links, ...demo.links],
           snippets: [...demo.snippets, ...base.snippets],
           categories: [...base.categories, ...demo.categories],
           types: [...base.types, ...demo.types],
