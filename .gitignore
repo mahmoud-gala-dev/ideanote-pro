@@ -1,1 +1,4 @@
 node_modules/
+
+# كاش بناء TypeScript (بيتغيّر مع كل بناء)
+*.tsbuildinfo
