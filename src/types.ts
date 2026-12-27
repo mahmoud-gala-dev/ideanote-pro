@@ -95,6 +95,16 @@ export interface SentenceGroup {
   updatedAt: string;
 }
 
+export interface SentenceLink {
+  id: string;
+  projectId: string;
+  /** Sentence the arrow starts from. */
+  fromId: string;
+  /** Sentence the arrow points to. */
+  toId: string;
+  createdAt: string;
+}
+
 export interface Revision {
   id: string;
   projectId: string | null;
@@ -129,6 +139,7 @@ export interface AppData {
   categories: Category[];
   groups: SentenceGroup[];
   types: SentenceType[];
+  links: SentenceLink[];
   revisions: Revision[];
   settings: Settings;
   ui: UiState;

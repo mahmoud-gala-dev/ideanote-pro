@@ -248,6 +248,11 @@ function useKeyboardShortcuts() {
           state.togglePanMode();
           return;
         }
+        if (key === 'c') {
+          event.preventDefault();
+          state.toggleLinkMode();
+          return;
+        }
         if (active && (event.key === '1' || event.key === '2' || event.key === '3')) {
           event.preventDefault();
           state.setProjectLayout(active.id, event.key === '1' ? 'flow' : event.key === '2' ? 'vertical' : 'free');
