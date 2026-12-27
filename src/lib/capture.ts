@@ -82,6 +82,9 @@ export async function captureNode({
     pixelRatio: plan.scale,
     // The hand tool may have moved the canvas; the picture is always taken un-moved.
     style: { transform: 'none', margin: '0' },
+    // The web font comes from Google Fonts, which a picture cannot read across origins; the
+    // browser's own Arabic font is used instead of failing the whole capture.
+    fontEmbedCSS: '',
     filter: (child) => {
       if (!(child instanceof HTMLElement)) return true;
       for (const name of skip) {

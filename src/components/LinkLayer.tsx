@@ -135,8 +135,8 @@ export function LinkLayer({
                   onMenu(event, link);
                 }}
               />
-              <path className="link-line" d={geo.path} />
-              <path className="link-head" d={geo.head} />
+              <path className="link-line" d={geo.path} style={{ stroke: color }} />
+              <path className="link-head" d={geo.head} style={{ fill: color }} />
             </g>
           );
         })}
